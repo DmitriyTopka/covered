@@ -1,0 +1,76 @@
+# Covered
+
+Most Phoenix perp traders have no stop-loss. On Dec 4, 2026, 286 of them were within 10% of liquidation with nothing in place to get them out first.
+
+Phoenix already has a native stop-loss that closes a position before liquidation. Covered checks a wallet's positions, shows how far each one is from liquidation and whether a stop would fire in time, and prepares Phoenix's own stop for the trader to approve in Solflare.
+
+Covered holds no funds and has no backend. Everything runs in the browser against Phoenix's public API and Solana mainnet.
+
+## What the scan found
+
+On Dec 4, 2026 at 09:07 UTC we read every trader account of the Phoenix program (`EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih`) and the public state of each wallet.
+
+| | |
+|---|---|
+| Traders with an open position | 1,529 |
+| Open positions | 3,292 |
+| Positions with no stop-loss | 3,010 |
+| Traders with a stop on at least one position | 144 |
+| Wallets within 10% of liquidation, no stop | 286 (346 positions, median $178) |
+
+Four spline market makers (124 positions) are left out, because they quote through splines and cannot place stops. FX pairs (USDJPY, GBPUSD, EURUSD) trade at very high leverage and are left out of the 10% count.
+
+## How a check works
+
+1. You paste a wallet or connect Solflare.
+2. The page reads `/v1/trader/state/{wallet}` for trader account index 0 and 1, and every subaccount in them.
+3. For each position it works out the mark price, the distance to liquidation and the stop that would fire first. Then it gives a verdict: no stop, stop past liquidation, stop under 1% before liquidation, partial stop, or covered.
+
+Checking is read-only and needs no wallet.
+
+## How the fix works
+
+The fix appears on a position with no stop that is between 2% and 50% from liquidation. The stop is placed halfway to liquidation, never more than 10% from the price.
+
+1. The page reads the position again, because prices move between the check and the click.
+2. It asks Phoenix's API (`/v1/ix/place-position-conditional-order`) to build the instructions for a native stop on 100% of the position. The stop is an IOC trigger with up to 10% slippage, the same default Phoenix's own app uses.
+3. Before anything reaches the wallet, it checks what came back:
+   - only the Phoenix program;
+   - only the create-account and place-stop instructions;
+   - the decoded stop matches what the trader was shown: market, closing side, direction, 100% size, trigger price within 1%, slippage at most 10%, IOC;
+   - every account is in its expected position, and no signer or payer other than the trader.
+4. It runs `simulateTransaction` on mainnet and refuses anything that fails or would cost more than 0.01 SOL. The first stop on an account opens Phoenix's conditional order account, about 0.0057 SOL once. After that a stop costs only the network fee.
+5. Solflare (through the Wallet Standard) asks the trader to approve. The page then watches the signature and keeps the result and a Solscan link on the card.
+
+It also refuses a trigger on the wrong side of the price. Phoenix accepts such a stop, and it would fire at once.
+
+## What is proven and what is not
+
+- **Proven on mainnet.** The stop instructions for real positions (a long on an isolated subaccount and a short on cross margin) pass `simulateTransaction` with no error. This includes creating the conditional order account. Run `npx tsx src/simulateStop.ts <row>` against a scan to repeat it.
+- **Proven in the browser.** The whole flow up to the wallet works, using a stand-in wallet. It covers cancel, send, "dropped", and the result staying on screen. Tampered API answers are refused: wrong price, side, size, order type, signer, or account order.
+- **Not proven.** Signing: the approval was built and tested by dry run, but no real stop was signed live with Solflare for this submission.
+- **Not proven.** Mobile: the Solflare app's in-app browser was not tested.
+
+## Known limitations
+
+- Market data and the price per tick come from Phoenix's API, the same source that builds the instructions. A compromised API could still mislead on price scale. Reading market accounts on-chain would close this.
+- A triggered stop is an IOC order. In a fast market it can fill partly, or not at all within its 10% limit. So the page says "if it fills near there", not "caps your loss".
+- The headline numbers are a snapshot from the scan date. Positions on the page are live.
+- No fix button for partial stops or stops that sit too close to liquidation. Those cards explain the risk only.
+- The browser uses PublicNode's RPC, because the default mainnet endpoint refuses browser requests.
+
+## Run it
+
+```bash
+npm install
+npx vite            # the page, on http://localhost:5173
+npm run scan        # the network scan, writes data/ and public/network.json
+```
+
+The scan reads the chain with `getProgramAccounts`. It uses the public mainnet RPC by default; set `RPC_URL` to your own endpoint if that one rate-limits you.
+
+## Built with
+
+TypeScript, React, Vite, `@ellipsis-labs/rise` (Phoenix SDK, for the instruction decoder), `@solana/kit`, `@wallet-standard/app`.
+
+The code was written with Claude Code (an AI coding assistant), directed and reviewed by the author. Every number above comes from the scan in this repository, not from the AI.

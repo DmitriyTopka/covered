@@ -98,8 +98,8 @@ export function App() {
             : "Is your Phoenix position one move from liquidation?"}
         </h1>
         <p className="lede">
-          Phoenix has a native stop-loss that closes your trade before liquidation. Covered checks your positions and shows where to
-          set it.
+          Phoenix has a native stop-loss that closes your trade before liquidation. Covered checks your positions, shows where to set
+          it, and prepares it for you to approve in Solflare.
         </p>
       </header>
 
@@ -236,13 +236,17 @@ function PositionCard({
       {d.markUsd !== null && d.liquidationUsd !== null && <Meter d={d} stop={stop} suggestion={suggestion?.price ?? null} />}
       {suggestion !== null && (
         <p className="advice">
-          The dashed line is a stop at ${fmt(suggestion.price)}. It caps your loss at about ${fmt(suggestion.lossUsd)} from here.
+          The dashed line is a stop at ${usd(suggestion.price)}. If it fills near there, you lose about {cents(suggestion.lossUsd)} from
+          here.
         </p>
       )}
       {suggestion !== null && d.verdict === "no_stop" && owner !== null && "pdaIndex" in d && (
         placed === null && <Fix d={d} owner={owner} wallet={wallet} price={suggestion.price} onSent={onSent} />
       )}
       {placed !== null && <PlacedNote p={placed} onRetry={onRetry} />}
+      {suggestion !== null && d.verdict === "no_stop" && owner === null && (
+        <LockedFix price={suggestion.price} note="This is someone else's position from the scan. Connect the wallet that holds a position to set its stop." />
+      )}
       {stop === null && suggestion === null && dist !== null && dist < 2 && (
         <p className="advice">This is too close to liquidation for a stop to help much. Adding margin or cutting size buys room.</p>
       )}
@@ -268,7 +272,10 @@ type FixState =
 // its blockhash expires after about a minute.
 const STALE_MS = 45_000;
 
-const usd = (x: number) => (x >= 1 ? x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : fmt(x));
+// Prices keep the precision of the market (fmt). Money lost is always in cents.
+const usd = (x: number) => (x >= 1 && x < 1000 ? x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : fmt(x));
+const cents = (x: number) =>
+  x < 0.005 ? "under $0.01" : `$${x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Two steps on purpose: the test result and the cost are on screen before
 // the wallet asks for approval.
@@ -286,7 +293,7 @@ function Fix({
   onSent: (sig: string, price: number, recentBlockhash: string) => void;
 }) {
   const [st, setSt] = useState<FixState>({ kind: "idle" });
-  if (!wallet) return <p className="fix-note">Connect Solflare with this wallet to set this stop in one approval.</p>;
+  if (!wallet) return <LockedFix price={price} note="Connect Solflare with this wallet to set this stop in one approval." />;
   if (wallet.account.address !== owner)
     return (
       <p className="fix-note">
@@ -358,6 +365,21 @@ function Fix({
           </button>
         </p>
       )}
+    </div>
+  );
+}
+
+// The fix as it would look, shown where it cannot run yet, so a visitor
+// without a Phoenix position still sees what the button does.
+function LockedFix({ price, note }: { price: number; note: string }) {
+  return (
+    <div className="fix">
+      <button type="button" disabled>
+        Set stop-loss at ${usd(price)}
+      </button>
+      <p className="fix-note">
+        {note} On your own wallet the page tests the stop on Solana first, then Solflare asks you to approve it.
+      </p>
     </div>
   );
 }

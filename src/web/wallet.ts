@@ -35,7 +35,7 @@ export const hasSolflare = () => findSolflare() !== null;
 
 export async function connectSolflare(): Promise<Connected> {
   const wallet = findSolflare();
-  if (!wallet) throw new Error("Solflare was not found in this browser. Install the extension, or open this page in the Solflare app.");
+  if (!wallet) throw new Error("Solflare isn't in this browser. Install the Solflare extension, or open this page in the browser inside the Solflare app.");
   let accounts: Account[];
   try {
     ({ accounts } = await wallet.features["standard:connect"].connect());

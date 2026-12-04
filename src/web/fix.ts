@@ -146,7 +146,8 @@ export async function prepareStop(owner: string, d: Located, trigger: number): P
   });
   if (!res.ok) {
     const why = await res.text().catch(() => "");
-    throw new Error(`Phoenix could not build this stop (${res.status}). ${why.slice(0, 160)}`);
+    console.warn("Phoenix build error", res.status, why);
+    throw new Error("Phoenix couldn't build this stop right now. Nothing was sent. Try again in a minute.");
   }
   const ixs = (await res.json()) as ApiIx[];
   const data = checkInstructions(ixs);
@@ -180,8 +181,11 @@ export async function prepareStop(owner: string, d: Located, trigger: number): P
     })
     .send();
   if (sim.value.err) {
-    const log = (sim.value.logs ?? []).filter((l) => /error|failed/i.test(l)).at(-1) ?? "";
-    throw new Error(`The stop failed a dry run on Solana, so nothing was sent. ${log.slice(0, 160)}`);
+    console.warn("Simulation failed", sim.value.err, sim.value.logs);
+    const all = JSON.stringify(sim.value.err, (_, v) => (typeof v === "bigint" ? String(v) : v)) + " " + (sim.value.logs ?? []).join(" ");
+    if (/insufficient|InsufficientFundsForFee|AccountNotFound/i.test(all))
+      throw new Error("Your wallet needs a little SOL for network fees, about 0.01 SOL. Nothing was sent.");
+    throw new Error(`This stop failed a test on Solana, so we didn't send it. Your position is unchanged.`);
   }
   const before = (await rpc.getBalance(address(owner)).send()).value;
   const after = sim.value.accounts?.[0]?.lamports;

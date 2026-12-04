@@ -210,6 +210,7 @@ button.sample {
 .tick.mark span { bottom: 30px; color: var(--mark); }
 .tick.stop { background: var(--stop); }
 .tick.stop span { bottom: 30px; color: var(--stop); }
+.tick.stop.below span { bottom: auto; top: 30px; }
 .tick.ghost {
   background: transparent;
   border: 2px dashed var(--muted);

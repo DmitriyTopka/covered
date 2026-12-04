@@ -11,7 +11,7 @@ type State =
   | { kind: "idle" }
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "done"; label: string; positions: Diagnosis[] };
+  | { kind: "done"; label: string; positions: Diagnosis[]; found: boolean };
 
 export function App() {
   const [net, setNet] = useState<Network | null>(null);
@@ -30,8 +30,8 @@ export function App() {
     }
     setState({ kind: "loading" });
     try {
-      const positions = await diagnoseWallet(address);
-      setState({ kind: "done", label: short(address), positions });
+      const { found, positions } = await diagnoseWallet(address);
+      setState({ kind: "done", label: short(address), positions, found });
     } catch (err) {
       setState({ kind: "error", message: (err as Error).message });
     }
@@ -79,7 +79,7 @@ export function App() {
                 type="button"
                 key={i}
                 className="sample"
-                onClick={() => setState({ kind: "done", label: "sample position, wallet hidden", positions: [s] })}
+                onClick={() => setState({ kind: "done", label: "a sample wallet from the scan", positions: [s], found: true })}
               >
                 {s.symbol} {s.side}
               </button>
@@ -90,7 +90,12 @@ export function App() {
 
       <section className="results" aria-live="polite">
         {state.kind === "error" && <p className="error">{state.message}</p>}
-        {state.kind === "done" && state.positions.length === 0 && (
+        {state.kind === "done" && !state.found && (
+          <p className="error">
+            {state.label} has never opened a Phoenix trader account. Is this the wallet you trade with?
+          </p>
+        )}
+        {state.kind === "done" && state.found && state.positions.length === 0 && (
           <p className="empty">No open perp positions on Phoenix for {state.label}. Nothing can be liquidated.</p>
         )}
         {state.kind === "done" && state.positions.length > 0 && (
@@ -156,7 +161,8 @@ function headline(d: Diagnosis): string {
   if (d.verdict === "covered") return `Covered. Your stop at $${fmt(d.stopUsd!)} fires before liquidation at $${fmt(d.liquidationUsd)}.`;
   if (d.verdict === "stop_after_liquidation") return `Your stop sits past the liquidation price. Liquidation at $${fmt(d.liquidationUsd)} comes first.`;
   if (d.verdict === "partial_stop") return `Your stop closes only ${d.stopCoverPct.toFixed(0)}% of this position.`;
-  return `No stop-loss. A ${dist!.toFixed(1)}% ${move} in ${d.symbol} liquidates this position at $${fmt(d.liquidationUsd)}.`;
+  if (dist === null) return `No stop-loss. This position is liquidated at $${fmt(d.liquidationUsd)}.`;
+  return `No stop-loss. A ${dist.toFixed(1)}% ${move} in ${d.symbol} liquidates this position at $${fmt(d.liquidationUsd)}.`;
 }
 
 // One scale for every card: the track shows the price moving against you, from
@@ -164,6 +170,7 @@ function headline(d: Diagnosis): string {
 // from liquidation looks close and one 20% away looks far, card after card.
 const AGAINST = 25;
 const FAVOUR = 4;
+const LABEL_ROOM = 30; // share of the track one label needs, in percent
 
 function Meter({ d, stop, suggestion }: { d: Diagnosis; stop: number | null; suggestion: number | null }) {
   const mark = d.markUsd!;
@@ -172,19 +179,24 @@ function Meter({ d, stop, suggestion }: { d: Diagnosis; stop: number | null; sug
   const pos = (x: number) => ((AGAINST - against(x)) / (AGAINST + FAVOUR)) * 100;
   const liqAt = Math.max(0, pos(liq));
   const far = against(liq) > AGAINST;
+  // The stop label sits above the track next to "Now", or below next to
+  // "Liquidation". When both neighbours are too close, the price is already in
+  // the headline sentence, so the tick goes unlabelled instead of overlapping.
+  const markAt = pos(mark);
+  const stopAt = stop === null ? 0 : pos(stop);
+  const roomAbove = Math.abs(stopAt - markAt) > LABEL_ROOM;
+  const roomBelow = Math.abs(stopAt - liqAt) > LABEL_ROOM;
+  const edge = stopAt < 15 ? " edge-l" : stopAt > 85 ? " edge-r" : "";
+  const stopCls = "stop" + (roomAbove ? "" : roomBelow ? " below" : "") + edge;
+  const stopLabel =
+    stop === null || (!roomAbove && !roomBelow) ? "" : stopAt < 0 ? `Stop $${fmt(stop)}, off scale` : `Stop $${fmt(stop)}`;
   return (
     <div className="meter" role="img" aria-label={`Now ${fmt(mark)}, liquidation ${fmt(liq)}${stop ? `, stop ${fmt(stop)}` : ", no stop"}`}>
       <div className="track">
         <div className="danger" style={{ width: `${liqAt}%` }} />
         <Tick at={liqAt} cls={liqAt > 50 ? "liq flip" : "liq"}label={far ? `Liquidation $${fmt(liq)}, off scale` : `Liquidation $${fmt(liq)}`} />
-        <Tick at={pos(mark)} cls="mark" label={`Now $${fmt(mark)}`} />
-        {stop !== null && (
-          <Tick
-            at={pos(stop)}
-            cls={pos(stop) < 15 ? "stop edge-l" : pos(stop) > 85 ? "stop edge-r" : "stop"}
-            label={pos(stop) < 0 ? `Stop $${fmt(stop)}, off scale` : `Stop $${fmt(stop)}`}
-          />
-        )}
+        <Tick at={markAt} cls="mark" label={`Now $${fmt(mark)}`} />
+        {stop !== null && <Tick at={stopAt} cls={stopCls} label={stopLabel} />}
         {suggestion !== null && <Tick at={pos(suggestion)} cls="ghost" label="" />}
       </div>
     </div>

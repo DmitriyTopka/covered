@@ -8,30 +8,67 @@ interface MarketRow {
   baseLotsDecimals: number;
 }
 
+const TIMEOUT_MS = 15_000;
+
+async function getJson(url: string) {
+  let res: Response;
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch {
+    throw new Error("Phoenix did not answer in 15 seconds. Check your connection and try again.");
+  }
+  if (res.status === 400) throw new Error("Phoenix does not recognise that address. Check that you copied all of it.");
+  if (res.status === 429) throw new Error("Phoenix is rate limiting requests. Try again in a minute.");
+  if (!res.ok) throw new Error(`Phoenix API answered ${res.status}. Try again in a minute.`);
+  return res.json();
+}
+
+// Cached on success only, so one failed call does not break every later check.
 let decimals: Promise<Map<string, number>> | null = null;
 function marketDecimals() {
-  decimals ??= fetch(`${API}/v1/view/exchange/markets`)
-    .then((r) => r.json() as Promise<MarketRow[]>)
-    .then((ms) => new Map(ms.map((m) => [m.symbol, m.baseLotsDecimals])));
+  decimals ??= getJson(`${API}/v1/view/exchange/markets`)
+    .then((ms: MarketRow[]) => new Map(ms.map((m) => [m.symbol, m.baseLotsDecimals])))
+    .catch((e) => {
+      decimals = null;
+      throw e;
+    });
   return decimals;
 }
 
 export const isAddress = (s: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s.trim());
 
-export async function diagnoseWallet(address: string): Promise<Diagnosis[]> {
-  const [dec, res] = await Promise.all([marketDecimals(), fetch(`${API}/v1/trader/state/${encodeURIComponent(address.trim())}`)]);
-  if (res.status === 404) return [];
-  if (!res.ok) throw new Error(`Phoenix API answered ${res.status}. Try again in a minute.`);
-  const body = await res.json();
+export interface WalletResult {
+  found: boolean; // false when the wallet has never opened a Phoenix trader account
+  positions: Diagnosis[];
+}
+
+// A wallet can own more than one trader account (PDA index 0 and 1 are used on
+// mainnet today), so both are read and merged.
+const PDA_INDEXES = [0, 1];
+
+export async function diagnoseWallet(address: string): Promise<WalletResult> {
+  const a = encodeURIComponent(address.trim());
+  const [dec, ...states] = await Promise.all([
+    marketDecimals(),
+    ...PDA_INDEXES.map((i) => getJson(`${API}/v1/trader/state/${a}?traderPdaIndex=${i}`)),
+  ]);
+  let found = false;
   const out: Diagnosis[] = [];
-  for (const sub of body.snapshot?.subaccounts ?? []) {
-    for (const p of sub.positions ?? []) {
-      if (Number(p.basePositionLots) === 0) continue;
-      out.push(diagnose(p, sub.margin?.positions?.[p.symbol], dec.get(p.symbol)));
+  for (const body of states) {
+    const snap = body?.snapshot;
+    if (!snap || snap.capabilities?.state === "uninitialized") continue;
+    for (const sub of snap.subaccounts ?? []) {
+      // The API answers 200 for any wallet; an account that never traded has sequence 0.
+      if (Number(sub.sequence ?? 0) > 0 || (sub.positions ?? []).length > 0) found = true;
+      for (const p of sub.positions ?? []) {
+        if (Number(p.basePositionLots) === 0) continue;
+        out.push(diagnose(p, sub.margin?.positions?.[p.symbol], dec.get(p.symbol)));
+      }
     }
   }
   // Closest to liquidation first.
-  return out.sort((a, b) => (a.distanceToLiquidationPct ?? 1e9) - (b.distanceToLiquidationPct ?? 1e9));
+  out.sort((x, y) => (x.distanceToLiquidationPct ?? 1e9) - (y.distanceToLiquidationPct ?? 1e9));
+  return { found, positions: out };
 }
 
 export interface Network {

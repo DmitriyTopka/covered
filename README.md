@@ -16,7 +16,7 @@ On Dec 4, 2026 at 09:07 UTC we read every trader account of the Phoenix program 
 | Open positions | 3,292 |
 | Positions with no stop-loss | 3,010 |
 | Traders with a stop on at least one position | 144 |
-| Wallets within 10% of liquidation, no stop | 286 (346 positions, median $178) |
+| Wallets within 10% of liquidation, no stop | 286 (346 positions, $17.2M combined, most of it in five positions over $1M; median $178) |
 
 Four spline market makers (124 positions) are left out, because they quote through splines and cannot place stops. FX pairs (USDJPY, GBPUSD, EURUSD) trade at very high leverage and are left out of the 10% count.
 

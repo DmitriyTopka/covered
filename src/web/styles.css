@@ -170,7 +170,8 @@ button.sample {
 .advice { margin: 6px 0 0; color: var(--muted); font-size: 15px; }
 
 /* The meter: liquidation always on the left, so danger reads left. */
-.meter { padding: 34px 0 34px; }
+.meter { padding: 34px 0 10px; }
+.axis { margin: 30px 0 0; font-size: 13px; color: var(--muted); text-align: left; }
 
 .track {
   position: relative;

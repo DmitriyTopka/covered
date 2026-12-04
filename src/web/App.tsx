@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Diagnosis } from "../classify";
 import { diagnoseWallet, isAddress, loadNetwork, type Located, type Network } from "./api";
 import { confirm, prepareStop, type Landing, type PreparedStop } from "./fix";
@@ -29,6 +29,16 @@ export function App() {
   // Stops this page has sent, by position. Kept outside the cards so a refresh
   // of the wallet never hides the result or brings the button back.
   const [placed, setPlaced] = useState<Record<string, Placed>>({});
+  // Whose stops are in "placed". A sample in between must not wipe them.
+  const placedOwner = useRef<string | null>(null);
+  const results = useRef<HTMLElement>(null);
+
+  // Bring the answer into view: on a laptop the cards land below the fold.
+  useEffect(() => {
+    if (state.kind !== "done" && state.kind !== "error") return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    results.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+  }, [state.kind, state.kind === "done" ? state.label : ""]);
 
   useEffect(() => {
     loadNetwork().then(setNet).catch(() => setNet(null));
@@ -40,7 +50,10 @@ export function App() {
       setState({ kind: "error", message: "That is not a Solana address. Paste the wallet you trade with on Phoenix." });
       return;
     }
-    if (state.kind !== "done" || state.owner !== addr.trim()) setPlaced({});
+    if (placedOwner.current !== addr.trim()) {
+      setPlaced({});
+      placedOwner.current = addr.trim();
+    }
     setState({ kind: "loading" });
     try {
       const { found, positions } = await diagnoseWallet(addr);
@@ -117,11 +130,9 @@ export function App() {
           <button type="submit" disabled={state.kind === "loading"}>
             {state.kind === "loading" ? "Checking" : "Check positions"}
           </button>
-          {!wallet && (
-            <button type="button" className="secondary" onClick={connect}>
-              Connect Solflare
-            </button>
-          )}
+          <button type="button" className="secondary" onClick={connect}>
+            {wallet ? "Reconnect Solflare" : "Connect Solflare"}
+          </button>
         </div>
         <p className="hint">
           {wallet ? `Connected: ${short(wallet.account.address)}. ` : ""}Checking is read-only. You only sign if you set a stop.
@@ -143,7 +154,7 @@ export function App() {
         )}
       </form>
 
-      <section className="results" aria-live="polite">
+      <section className="results" aria-live="polite" ref={results}>
         {state.kind === "error" && <p className="error">{state.message}</p>}
         {state.kind === "done" && !state.found && (
           <p className="error">
@@ -297,7 +308,7 @@ function Fix({
   if (wallet.account.address !== owner)
     return (
       <p className="fix-note">
-        Solflare is on a different wallet ({short(wallet.account.address)}). Switch accounts in Solflare to set this stop.
+        Solflare is on a different wallet ({short(wallet.account.address)}). Switch accounts in Solflare, then press Reconnect Solflare above.
       </p>
     );
 
@@ -331,7 +342,7 @@ function Fix({
         message:
           code === 4001 || /reject|cancel|denied|declin/i.test(m)
             ? "You cancelled in Solflare. Nothing was sent."
-            : "Solflare couldn't send it. Nothing changed.",
+            : "Solflare reported an error, so it may not have been sent. Check the wallet's activity in Solflare before trying again.",
       });
     }
   }
@@ -429,17 +440,20 @@ function headline(d: Diagnosis): string {
   return `No stop-loss. A ${dist.toFixed(1)}% ${move} in ${d.symbol} liquidates this position at $${fmt(d.liquidationUsd)}.`;
 }
 
-// One scale for every card: the track shows the price moving against you, from
-// 4% in your favour on the right to 25% against you on the left. A position 3%
-// from liquidation looks close and one 20% away looks far, card after card.
-const AGAINST = 25;
-const FAVOUR = 4;
+// The track shows the price moving against you, right to left, for longs and
+// shorts alike. Each card zooms to its own liquidation and stop (5% to 25%
+// against you), so a position 2% away does not crowd into one corner.
+const MAX_AGAINST = 25;
+const MIN_AGAINST = 5;
 const LABEL_ROOM = 30; // share of the track one label needs, in percent
 
 function Meter({ d, stop, suggestion }: { d: Diagnosis; stop: number | null; suggestion: number | null }) {
   const mark = d.markUsd!;
   const liq = d.liquidationUsd!;
   const against = (x: number) => ((d.side === "long" ? mark - x : x - mark) / mark) * 100;
+  const furthest = Math.max(against(liq), stop === null ? 0 : against(stop));
+  const AGAINST = Math.min(MAX_AGAINST, Math.max(MIN_AGAINST, furthest * 1.3));
+  const FAVOUR = AGAINST * 0.2;
   const pos = (x: number) => ((AGAINST - against(x)) / (AGAINST + FAVOUR)) * 100;
   const liqAt = Math.max(0, pos(liq));
   const far = against(liq) > AGAINST;
@@ -463,6 +477,9 @@ function Meter({ d, stop, suggestion }: { d: Diagnosis; stop: number | null; sug
         {stop !== null && <Tick at={stopAt} cls={stopCls} label={stopLabel} />}
         {suggestion !== null && <Tick at={pos(suggestion)} cls="ghost" label="" />}
       </div>
+      <p className="axis">
+        {d.side === "long" ? "Price falling" : "Price rising"}, against your {d.side} <span aria-hidden="true">&larr;</span>
+      </p>
     </div>
   );
 }

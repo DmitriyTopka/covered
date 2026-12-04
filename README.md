@@ -37,8 +37,8 @@ The fix appears on a position with no stop that is between 2% and 50% from liqui
 3. Before anything reaches the wallet, it checks what came back:
    - only the Phoenix program;
    - only the create-account and place-stop instructions;
-   - the decoded stop matches what the trader was shown: market, closing side, direction, 100% size, trigger price within 1%, slippage at most 10%, IOC;
-   - every account is in its expected position, and no signer or payer other than the trader.
+   - the decoded stop matches what the trader was shown: market, closing side, direction, 100% size, trigger price within 1%, slippage at most 10% (with half a percent for rounding), IOC;
+   - the program, payer, market and trader wallet accounts sit in their expected positions, and no signer or payer other than the trader.
 4. It runs `simulateTransaction` on mainnet and refuses anything that fails or would cost more than 0.01 SOL. The first stop on an account opens Phoenix's conditional order account, about 0.0057 SOL once. After that a stop costs only the network fee.
 5. Solflare (through the Wallet Standard) asks the trader to approve. The page then watches the signature and keeps the result and a Solscan link on the card.
 

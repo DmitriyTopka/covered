@@ -249,3 +249,23 @@ button.sample {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* The fix: one button on a card, then a dry-run note, then the signature. */
+button.secondary {
+  background: transparent;
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+}
+
+.fix { margin-top: 14px; }
+.fix button { font-size: 17px; padding: 12px 18px; background: var(--stop); }
+.fix-note { margin: 10px 0 0; font-size: 15px; color: var(--ink); max-width: 60ch; }
+.fix-note a { color: var(--mark); font-weight: 600; }
+.error-text { color: var(--liq); }
+.fix button.link {
+  background: none;
+  color: var(--mark);
+  padding: 0;
+  font: 600 15px/1.4 var(--body);
+  text-decoration: underline;
+}

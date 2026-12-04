@@ -37,9 +37,12 @@ function marketDecimals() {
 
 export const isAddress = (s: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s.trim());
 
+// Where a position lives, so a stop can be placed on that exact account.
+export type Located = Diagnosis & { pdaIndex: number; subaccountIndex: number };
+
 export interface WalletResult {
   found: boolean; // false when the wallet has never opened a Phoenix trader account
-  positions: Diagnosis[];
+  positions: Located[];
 }
 
 // A wallet can own more than one trader account (PDA index 0 and 1 are used on
@@ -53,16 +56,21 @@ export async function diagnoseWallet(address: string): Promise<WalletResult> {
     ...PDA_INDEXES.map((i) => getJson(`${API}/v1/trader/state/${a}?traderPdaIndex=${i}`)),
   ]);
   let found = false;
-  const out: Diagnosis[] = [];
-  for (const body of states) {
+  const out: Located[] = [];
+  for (const [i, body] of states.entries()) {
     const snap = body?.snapshot;
     if (!snap || snap.capabilities?.state === "uninitialized") continue;
     for (const sub of snap.subaccounts ?? []) {
-      // The API answers 200 for any wallet; an account that never traded has sequence 0.
-      if (Number(sub.sequence ?? 0) > 0 || (sub.positions ?? []).length > 0) found = true;
+      // The API answers 200 for any wallet. Sequence stays 0 on many live
+      // accounts, so collateral or a position also counts as a real account.
+      if (Number(sub.sequence ?? 0) > 0 || Number(sub.collateral ?? 0) > 0 || (sub.positions ?? []).length > 0) found = true;
       for (const p of sub.positions ?? []) {
         if (Number(p.basePositionLots) === 0) continue;
-        out.push(diagnose(p, sub.margin?.positions?.[p.symbol], dec.get(p.symbol)));
+        out.push({
+          ...diagnose(p, sub.margin?.positions?.[p.symbol], dec.get(p.symbol)),
+          pdaIndex: PDA_INDEXES[i],
+          subaccountIndex: Number(sub.subaccountIndex ?? 0),
+        });
       }
     }
   }

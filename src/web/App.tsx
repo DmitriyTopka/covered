@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { Diagnosis } from "../classify";
-import { diagnoseWallet, isAddress, loadNetwork, type Network } from "./api";
+import { diagnoseWallet, isAddress, loadNetwork, type Located, type Network } from "./api";
+import { confirm, prepareStop } from "./fix";
+import { connectSolflare, signAndSend, type Connected } from "./wallet";
 
 // Suggested stop, only for positions 2% to 50% from liquidation: halfway there,
 // but never more than 10% of price away. That leaves at least 1% between the stop
@@ -17,27 +19,39 @@ type State =
   | { kind: "idle" }
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "done"; label: string; positions: Diagnosis[]; found: boolean };
+  | { kind: "done"; label: string; owner: string | null; positions: (Diagnosis | Located)[]; found: boolean };
 
 export function App() {
   const [net, setNet] = useState<Network | null>(null);
   const [address, setAddress] = useState("");
   const [state, setState] = useState<State>({ kind: "idle" });
+  const [wallet, setWallet] = useState<Connected | null>(null);
 
   useEffect(() => {
     loadNetwork().then(setNet).catch(() => setNet(null));
   }, []);
 
-  async function check(e?: React.FormEvent) {
+  async function check(e?: React.FormEvent, addr = address) {
     e?.preventDefault();
-    if (!isAddress(address)) {
+    if (!isAddress(addr)) {
       setState({ kind: "error", message: "That is not a Solana address. Paste the wallet you trade with on Phoenix." });
       return;
     }
     setState({ kind: "loading" });
     try {
-      const { found, positions } = await diagnoseWallet(address);
-      setState({ kind: "done", label: short(address), positions, found });
+      const { found, positions } = await diagnoseWallet(addr);
+      setState({ kind: "done", label: short(addr), owner: addr.trim(), positions, found });
+    } catch (err) {
+      setState({ kind: "error", message: (err as Error).message });
+    }
+  }
+
+  async function connect() {
+    try {
+      const c = await connectSolflare();
+      setWallet(c);
+      setAddress(c.account.address);
+      await check(undefined, c.account.address);
     } catch (err) {
       setState({ kind: "error", message: (err as Error).message });
     }
@@ -75,8 +89,15 @@ export function App() {
           <button type="submit" disabled={state.kind === "loading"}>
             {state.kind === "loading" ? "Checking" : "Check positions"}
           </button>
+          {!wallet && (
+            <button type="button" className="secondary" onClick={connect}>
+              Connect Solflare
+            </button>
+          )}
         </div>
-        <p className="hint">Read-only. Nothing to connect or sign to check.</p>
+        <p className="hint">
+          {wallet ? `Connected: ${short(wallet.account.address)}. ` : ""}Checking is read-only. You only sign if you set a stop.
+        </p>
         {net && net.samples.length > 0 && (
           <div className="samples">
             <span>No Phoenix wallet? Try a real position from the scan:</span>
@@ -85,7 +106,7 @@ export function App() {
                 type="button"
                 key={i}
                 className="sample"
-                onClick={() => setState({ kind: "done", label: "a sample wallet from the scan", positions: [s], found: true })}
+                onClick={() => setState({ kind: "done", label: "a sample wallet from the scan", owner: null, positions: [s], found: true })}
               >
                 {s.symbol} {s.side}
               </button>
@@ -110,7 +131,7 @@ export function App() {
               {state.positions.length} open {state.positions.length === 1 ? "position" : "positions"} for {state.label}
             </p>
             {state.positions.map((d, i) => (
-              <PositionCard key={i} d={d} />
+              <PositionCard key={i} d={d} owner={state.owner} wallet={wallet} onFixed={() => state.owner && check(undefined, state.owner)} />
             ))}
           </>
         )}
@@ -137,7 +158,17 @@ export function App() {
   );
 }
 
-function PositionCard({ d }: { d: Diagnosis }) {
+function PositionCard({
+  d,
+  owner,
+  wallet,
+  onFixed,
+}: {
+  d: Diagnosis | Located;
+  owner: string | null;
+  wallet: Connected | null;
+  onFixed: () => void;
+}) {
   const stop = d.stopUsd ?? null;
   const suggestion = stop === null ? suggestedStop(d) : null;
   const dist = d.distanceToLiquidationPct;
@@ -159,6 +190,9 @@ function PositionCard({ d }: { d: Diagnosis }) {
           The dashed line is a stop at ${fmt(suggestion.price)}. It caps your loss at about ${fmt(suggestion.lossUsd)} from here.
         </p>
       )}
+      {suggestion !== null && d.verdict === "no_stop" && owner !== null && "pdaIndex" in d && (
+        <Fix d={d} owner={owner} wallet={wallet} price={suggestion.price} onFixed={onFixed} />
+      )}
       {stop === null && suggestion === null && dist !== null && dist < 2 && (
         <p className="advice">This is too close to liquidation for a stop to help much. Adding margin or cutting size buys room.</p>
       )}
@@ -166,6 +200,97 @@ function PositionCard({ d }: { d: Diagnosis }) {
         <p className="advice">Liquidation is far off. A stop still decides where you get out, instead of the market.</p>
       )}
     </article>
+  );
+}
+
+type FixState =
+  | { kind: "idle" }
+  | { kind: "busy"; note: string }
+  | { kind: "ready"; tx: Uint8Array; depositSol: number; price: number }
+  | { kind: "sent"; sig: string; confirmed: boolean }
+  | { kind: "error"; message: string };
+
+// Two steps on purpose: the dry run result and the cost are on screen before
+// the wallet asks for a signature.
+function Fix({ d, owner, wallet, price, onFixed }: { d: Located; owner: string; wallet: Connected | null; price: number; onFixed: () => void }) {
+  const [st, setSt] = useState<FixState>({ kind: "idle" });
+  if (!wallet) return <p className="fix-note">Connect Solflare with this wallet to set this stop in one signature.</p>;
+  if (wallet.account.address !== owner)
+    return <p className="fix-note">The connected wallet is not the one you checked, so it cannot set this stop.</p>;
+
+  async function prepare() {
+    setSt({ kind: "busy", note: "Building the stop and testing it on Solana" });
+    try {
+      // Prices move between the check and the click, so the stop is
+      // recomputed from a fresh read of the same position.
+      const fresh = (await diagnoseWallet(owner)).positions.find(
+        (x) => x.symbol === d.symbol && x.pdaIndex === d.pdaIndex && x.subaccountIndex === d.subaccountIndex,
+      );
+      if (!fresh || fresh.verdict !== "no_stop") throw new Error("This position changed since the check. Check the wallet again.");
+      const s = suggestedStop(fresh);
+      if (!s) throw new Error("This position is now too close to liquidation for a useful stop. Adding margin or cutting size buys room.");
+      const p = await prepareStop(owner, fresh, s.price);
+      setSt({ kind: "ready", ...p, price: s.price });
+    } catch (e) {
+      setSt({ kind: "error", message: (e as Error).message });
+    }
+  }
+  async function sign(tx: Uint8Array) {
+    setSt({ kind: "busy", note: "Waiting for your signature in Solflare" });
+    let sig: string;
+    try {
+      sig = await signAndSend(wallet!, tx);
+    } catch {
+      setSt({ kind: "error", message: "The signature was not given, so nothing was sent. Your position is unchanged." });
+      return;
+    }
+    setSt({ kind: "sent", sig, confirmed: false });
+    try {
+      const ok = await confirm(sig);
+      setSt({ kind: "sent", sig, confirmed: ok });
+      if (ok) onFixed();
+    } catch (e) {
+      setSt({ kind: "error", message: (e as Error).message });
+    }
+  }
+
+  return (
+    <div className="fix" aria-live="polite">
+      {st.kind === "idle" && (
+        <button type="button" onClick={prepare}>
+          Set stop at ${fmt(price)}
+        </button>
+      )}
+      {st.kind === "busy" && <p className="fix-note">{st.note}...</p>}
+      {st.kind === "ready" && (
+        <>
+          <p className="fix-note">
+            Dry run passed: Phoenix accepts a stop on the whole position at ${fmt(st.price)}. Network fee about 0.000005 SOL
+            {st.depositSol > 0 ? `, plus a one-time ${st.depositSol.toFixed(4)} SOL deposit for your first Phoenix stop account` : ""}.
+          </p>
+          <button type="button" onClick={() => sign(st.tx)}>
+            Sign in Solflare
+          </button>
+        </>
+      )}
+      {st.kind === "sent" && (
+        <p className="fix-note">
+          {st.confirmed ? "Stop is set. " : "Sent, still waiting for confirmation. "}
+          <a href={`https://solscan.io/tx/${st.sig}`} target="_blank" rel="noreferrer">
+            See it on Solscan
+          </a>
+          .
+        </p>
+      )}
+      {st.kind === "error" && (
+        <p className="fix-note error-text">
+          {st.message}{" "}
+          <button type="button" className="link" onClick={() => setSt({ kind: "idle" })}>
+            Try again
+          </button>
+        </p>
+      )}
+    </div>
   );
 }
 

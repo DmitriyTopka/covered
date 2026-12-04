@@ -13,6 +13,8 @@
   "type": "module",
   "dependencies": {
     "@ellipsis-labs/rise": "^0.12.1",
+    "@solana/kit": "^8.6.0",
+    "@wallet-standard/app": "^1.1.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

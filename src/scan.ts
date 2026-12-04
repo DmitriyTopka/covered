@@ -183,7 +183,7 @@ function aggregate(allRows: Row[], meta: Meta, fx: Set<string>) {
   const count = (v: Verdict) => rows.filter((r) => r.verdict === v).length;
   const usd = (v: Verdict) => rows.filter((r) => r.verdict === v).reduce((s, r) => s + r.notionalUsd, 0);
   const liquidatable = rows.filter((r) => r.liquidationUsd !== null);
-  const verdicts: Verdict[] = ["no_stop", "stop_after_liquidation", "partial_stop", "covered"];
+  const verdicts: Verdict[] = ["no_stop", "stop_after_liquidation", "stop_too_close", "partial_stop", "covered"];
 
   return {
     scannedAt: meta.scannedAt,

@@ -2,10 +2,16 @@ import { useEffect, useState } from "react";
 import type { Diagnosis } from "../classify";
 import { diagnoseWallet, isAddress, loadNetwork, type Network } from "./api";
 
-// Suggested stop: halfway between the mark and the liquidation price. Far enough
-// from the mark to survive normal noise, well before liquidation.
-export const suggestedStop = (d: Diagnosis) =>
-  d.markUsd !== null && d.liquidationUsd !== null ? (d.markUsd + d.liquidationUsd) / 2 : null;
+// Suggested stop, only for positions 2% to 50% from liquidation: halfway there,
+// but never more than 10% of price away. That leaves at least 1% between the stop
+// and liquidation, the same line the "too close" verdict draws.
+export function suggestedStop(d: Diagnosis): { price: number; lossUsd: number } | null {
+  const dist = d.distanceToLiquidationPct;
+  if (d.markUsd === null || dist === null || dist < 2 || dist > 50) return null;
+  const awayPct = Math.min(dist / 2, 10);
+  const price = d.markUsd * (d.side === "long" ? 1 - awayPct / 100 : 1 + awayPct / 100);
+  return { price, lossUsd: (d.notionalUsd * awayPct) / 100 };
+}
 
 type State =
   | { kind: "idle" }
@@ -45,13 +51,13 @@ export function App() {
       <header className="hero">
         <p className="brand">Covered</p>
         <h1>
-          {near ? near.wallets.toLocaleString("en-US") : "Hundreds of"} traders on Phoenix are within 10% of liquidation right now,
-          with no stop-loss set.
+          {near && scanned
+            ? `On ${scanned.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}, ${near.wallets.toLocaleString("en-US")} Phoenix traders were within 10% of liquidation with no stop-loss set.`
+            : "Is your Phoenix position one move from liquidation?"}
         </h1>
         <p className="lede">
-          A stop-loss is an order that closes your trade at a price you pick. Phoenix has one built in.
-          {net && ` Only ${net.tradersView.anyStopAtAll} of ${net.tradersView.withOpenPositions.toLocaleString("en-US")} traders use it.`} Paste
-          your wallet to see where you stand.
+          Phoenix has a native stop-loss that closes your trade before liquidation. Covered checks your positions and shows where to
+          set it.
         </p>
       </header>
 
@@ -117,7 +123,8 @@ export function App() {
             On {scanned.toUTCString().replace(" GMT", " UTC")} we read every trader account of the Phoenix program on Solana mainnet and
             the public state of each wallet with an open position: {net.positions.toLocaleString("en-US")} positions,{" "}
             {net.tradersView.withOpenPositions.toLocaleString("en-US")} traders. {net.byVerdict.no_stop.positions.toLocaleString("en-US")}{" "}
-            positions had no stop-loss order. Market makers who quote through Phoenix splines cannot place stops and are left out. FX pairs
+            positions had no stop-loss order, and {net.tradersView.anyStopAtAll} of the traders had a stop on at least one position.
+            Market makers who quote through Phoenix splines cannot place stops and are left out. FX pairs
             trade at very high leverage and are left out of the 10% count. Median size of the {near?.positions} positions within 10%: $
             {near?.medianPositionUsd}.
           </p>
@@ -133,7 +140,9 @@ export function App() {
 function PositionCard({ d }: { d: Diagnosis }) {
   const stop = d.stopUsd ?? null;
   const suggestion = stop === null ? suggestedStop(d) : null;
-  const tone = d.verdict === "covered" ? "ok" : d.distanceToLiquidationPct !== null && d.distanceToLiquidationPct <= 10 ? "hot" : "warn";
+  const dist = d.distanceToLiquidationPct;
+  const tone =
+    d.verdict === "covered" ? "ok" : d.verdict === "stop_too_close" ? "warn" : dist !== null && dist <= 10 ? "hot" : "warn";
 
   return (
     <article className={`card ${tone}`}>
@@ -144,11 +153,17 @@ function PositionCard({ d }: { d: Diagnosis }) {
         <p className="size">${fmt(d.notionalUsd)} position</p>
       </div>
       <p className="verdict">{headline(d)}</p>
-      {d.markUsd !== null && d.liquidationUsd !== null && <Meter d={d} stop={stop} suggestion={suggestion} />}
+      {d.markUsd !== null && d.liquidationUsd !== null && <Meter d={d} stop={stop} suggestion={suggestion?.price ?? null} />}
       {suggestion !== null && (
         <p className="advice">
-          The dashed line is a stop at ${fmt(suggestion)}. It would close this {d.side} halfway to liquidation, on your terms.
+          The dashed line is a stop at ${fmt(suggestion.price)}. It caps your loss at about ${fmt(suggestion.lossUsd)} from here.
         </p>
+      )}
+      {stop === null && suggestion === null && dist !== null && dist < 2 && (
+        <p className="advice">This is too close to liquidation for a stop to help much. Adding margin or cutting size buys room.</p>
+      )}
+      {stop === null && suggestion === null && dist !== null && dist > 50 && (
+        <p className="advice">Liquidation is far off. A stop still decides where you get out, instead of the market.</p>
       )}
     </article>
   );
@@ -159,6 +174,8 @@ function headline(d: Diagnosis): string {
   const move = d.side === "long" ? "drop" : "rise";
   if (d.liquidationUsd === null) return "This position cannot be liquidated at the current margin.";
   if (d.verdict === "covered") return `Covered. Your stop at $${fmt(d.stopUsd!)} fires before liquidation at $${fmt(d.liquidationUsd)}.`;
+  if (d.verdict === "stop_too_close")
+    return `Stop too close to liquidation. Your stop at $${fmt(d.stopUsd!)} sits just before liquidation at $${fmt(d.liquidationUsd)}. In a fast move it may fill after liquidation.`;
   if (d.verdict === "stop_after_liquidation") return `Your stop sits past the liquidation price. Liquidation at $${fmt(d.liquidationUsd)} comes first.`;
   if (d.verdict === "partial_stop") return `Your stop closes only ${d.stopCoverPct.toFixed(0)}% of this position.`;
   if (dist === null) return `No stop-loss. This position is liquidated at $${fmt(d.liquidationUsd)}.`;
@@ -194,7 +211,7 @@ function Meter({ d, stop, suggestion }: { d: Diagnosis; stop: number | null; sug
     <div className="meter" role="img" aria-label={`Now ${fmt(mark)}, liquidation ${fmt(liq)}${stop ? `, stop ${fmt(stop)}` : ", no stop"}`}>
       <div className="track">
         <div className="danger" style={{ width: `${liqAt}%` }} />
-        <Tick at={liqAt} cls={liqAt > 50 ? "liq flip" : "liq"}label={far ? `Liquidation $${fmt(liq)}, off scale` : `Liquidation $${fmt(liq)}`} />
+        <Tick at={liqAt} cls={liqAt > 50 ? "liq flip" : "liq"} label={far ? `Liquidation $${fmt(liq)}, off scale` : `Liquidation $${fmt(liq)}`} />
         <Tick at={markAt} cls="mark" label={`Now $${fmt(mark)}`} />
         {stop !== null && <Tick at={stopAt} cls={stopCls} label={stopLabel} />}
         {suggestion !== null && <Tick at={pos(suggestion)} cls="ghost" label="" />}

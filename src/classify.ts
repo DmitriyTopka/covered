@@ -6,6 +6,7 @@
 export type Verdict =
   | "no_stop" // no active stop loss on the position
   | "stop_after_liquidation" // stop sits past the liquidation price, liquidation hits first
+  | "stop_too_close" // stop fires before liquidation, but less than 1% of price before it
   | "partial_stop" // stop closes only part of the position
   | "covered"; // full-size stop that fires before liquidation
 
@@ -54,6 +55,8 @@ export interface Diagnosis {
   verdict: Verdict;
   reason: string;
 }
+
+export const TOO_CLOSE_PCT = 1;
 
 const trig = (s: StopEntry): Trigger | null => {
   if (s.trigger) return s.trigger;
@@ -117,6 +120,19 @@ export function diagnose(p: PositionIn, m: MarginIn | undefined, baseLotsDecimal
       stopCoverPct: totalCover,
       verdict: "stop_after_liquidation",
       reason: `Stop at ${fmt(first.priceUsd)} is past the liquidation price ${fmt(liquidationUsd!)}. Liquidation comes first.`,
+    };
+  }
+  // A stop a hair before liquidation can still fill after it in a fast move, so
+  // under 1% of price between the two is not counted as covered.
+  const gapPct =
+    liquidationUsd !== null && markUsd !== null ? (Math.abs(first.priceUsd - liquidationUsd) / markUsd) * 100 : null;
+  if (gapPct !== null && gapPct < TOO_CLOSE_PCT) {
+    return {
+      ...base,
+      stopUsd: first.priceUsd,
+      stopCoverPct: totalCover,
+      verdict: "stop_too_close",
+      reason: `Stop is only ${gapPct.toFixed(2)}% of price before liquidation.`,
     };
   }
   if (totalCover < 99.5) {

@@ -12,12 +12,18 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
-    "@ellipsis-labs/rise": "^0.12.1"
+    "@ellipsis-labs/rise": "^0.12.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.7.0",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vite": "^5.4.21"
   },
   "private": true
 }

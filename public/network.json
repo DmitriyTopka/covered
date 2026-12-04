@@ -88,6 +88,64 @@
       "medianPositionUsd": 196
     }
   },
+  "samples": [
+    {
+      "symbol": "SOL",
+      "side": "long",
+      "sizeLots": 98,
+      "notionalUsd": 65.6208,
+      "entryUsd": 67.1,
+      "markUsd": 66.96000000000001,
+      "liquidationUsd": 65.55,
+      "distanceToLiquidationPct": 2.105734767025105,
+      "stopUsd": null,
+      "stopCoverPct": 0,
+      "verdict": "no_stop",
+      "reason": "No stop loss on this position."
+    },
+    {
+      "symbol": "BTC",
+      "side": "long",
+      "sizeLots": 1,
+      "notionalUsd": 5.1084,
+      "entryUsd": 52992,
+      "markUsd": 51083.99999999999,
+      "liquidationUsd": 48554,
+      "distanceToLiquidationPct": 4.9526270456502886,
+      "stopUsd": null,
+      "stopCoverPct": 0,
+      "verdict": "no_stop",
+      "reason": "No stop loss on this position."
+    },
+    {
+      "symbol": "GOLD",
+      "side": "long",
+      "sizeLots": 244,
+      "notionalUsd": 887.8672,
+      "entryUsd": 4067.4,
+      "markUsd": 3638.8,
+      "liquidationUsd": 3340.9,
+      "distanceToLiquidationPct": 8.18676486753875,
+      "stopUsd": null,
+      "stopCoverPct": 0,
+      "verdict": "no_stop",
+      "reason": "No stop loss on this position."
+    },
+    {
+      "symbol": "BTC",
+      "side": "short",
+      "sizeLots": 4372,
+      "notionalUsd": 22298.0744,
+      "entryUsd": 51329,
+      "markUsd": 51002.00000000001,
+      "liquidationUsd": 52033,
+      "distanceToLiquidationPct": 2.0214893533586773,
+      "stopUsd": 51322,
+      "stopCoverPct": 100,
+      "verdict": "covered",
+      "reason": "Full-size stop that fires before liquidation."
+    }
+  ],
   "bySymbolTop": [
     {
       "symbol": "SOL",

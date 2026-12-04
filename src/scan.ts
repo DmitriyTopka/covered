@@ -243,6 +243,19 @@ function aggregate(allRows: Row[], meta: Meta, fx: Set<string>) {
         smallBooks_within20pct: within(20, true),
       };
     })(),
+    // Anonymized examples for the page's "try a sample" buttons: no wallet, no subaccount.
+    samples: (() => {
+      const pick = (pred: (r: Row) => boolean) => rows.find(pred);
+      const near = (r: Row) =>
+        r.verdict === "no_stop" && !fx.has(r.symbol) && r.distanceToLiquidationPct !== null && r.distanceToLiquidationPct > 2 && r.distanceToLiquidationPct <= 10;
+      const chosen = [
+        pick((r) => near(r) && r.symbol === "SOL"),
+        pick((r) => near(r) && r.symbol === "BTC"),
+        pick((r) => near(r) && !["SOL", "BTC", "ETH"].includes(r.symbol) && r.notionalUsd > 50),
+        pick((r) => r.verdict === "covered" && r.distanceToLiquidationPct !== null),
+      ].filter((r): r is Row => Boolean(r));
+      return chosen.map(({ authority: _a, subaccount: _s, ...rest }) => rest);
+    })(),
     bySymbolTop: Object.entries(
       rows.reduce<Record<string, { positions: number; unprotected: number }>>((acc, r) => {
         acc[r.symbol] ??= { positions: 0, unprotected: 0 };

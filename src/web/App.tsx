@@ -1,0 +1,212 @@
+import { useEffect, useState } from "react";
+import type { Diagnosis } from "../classify";
+import { diagnoseWallet, isAddress, loadNetwork, type Network } from "./api";
+
+// Suggested stop: halfway between the mark and the liquidation price. Far enough
+// from the mark to survive normal noise, well before liquidation.
+export const suggestedStop = (d: Diagnosis) =>
+  d.markUsd !== null && d.liquidationUsd !== null ? (d.markUsd + d.liquidationUsd) / 2 : null;
+
+type State =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | { kind: "done"; label: string; positions: Diagnosis[] };
+
+export function App() {
+  const [net, setNet] = useState<Network | null>(null);
+  const [address, setAddress] = useState("");
+  const [state, setState] = useState<State>({ kind: "idle" });
+
+  useEffect(() => {
+    loadNetwork().then(setNet).catch(() => setNet(null));
+  }, []);
+
+  async function check(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!isAddress(address)) {
+      setState({ kind: "error", message: "That is not a Solana address. Paste the wallet you trade with on Phoenix." });
+      return;
+    }
+    setState({ kind: "loading" });
+    try {
+      const positions = await diagnoseWallet(address);
+      setState({ kind: "done", label: short(address), positions });
+    } catch (err) {
+      setState({ kind: "error", message: (err as Error).message });
+    }
+  }
+
+  const near = net?.nearLiquidation.within10pct;
+  const scanned = net ? new Date(net.scannedAt) : null;
+
+  return (
+    <main>
+      <header className="hero">
+        <p className="brand">Covered</p>
+        <h1>
+          {near ? near.wallets.toLocaleString("en-US") : "Hundreds of"} traders on Phoenix are within 10% of liquidation right now,
+          with no stop-loss set.
+        </h1>
+        <p className="lede">
+          A stop-loss is an order that closes your trade at a price you pick. Phoenix has one built in.
+          {net && ` Only ${net.tradersView.anyStopAtAll} of ${net.tradersView.withOpenPositions.toLocaleString("en-US")} traders use it.`} Paste
+          your wallet to see where you stand.
+        </p>
+      </header>
+
+      <form className="check" onSubmit={check}>
+        <label htmlFor="addr">Your Phoenix wallet</label>
+        <div className="row">
+          <input
+            id="addr"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            placeholder="Paste a Solana address"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button type="submit" disabled={state.kind === "loading"}>
+            {state.kind === "loading" ? "Checking" : "Check positions"}
+          </button>
+        </div>
+        <p className="hint">Read-only. Nothing to connect or sign to check.</p>
+        {net && net.samples.length > 0 && (
+          <div className="samples">
+            <span>No Phoenix wallet? Try a real position from the scan:</span>
+            {net.samples.map((s, i) => (
+              <button
+                type="button"
+                key={i}
+                className="sample"
+                onClick={() => setState({ kind: "done", label: "sample position, wallet hidden", positions: [s] })}
+              >
+                {s.symbol} {s.side}
+              </button>
+            ))}
+          </div>
+        )}
+      </form>
+
+      <section className="results" aria-live="polite">
+        {state.kind === "error" && <p className="error">{state.message}</p>}
+        {state.kind === "done" && state.positions.length === 0 && (
+          <p className="empty">No open perp positions on Phoenix for {state.label}. Nothing can be liquidated.</p>
+        )}
+        {state.kind === "done" && state.positions.length > 0 && (
+          <>
+            <p className="who">
+              {state.positions.length} open {state.positions.length === 1 ? "position" : "positions"} for {state.label}
+            </p>
+            {state.positions.map((d, i) => (
+              <PositionCard key={i} d={d} />
+            ))}
+          </>
+        )}
+      </section>
+
+      {net && scanned && (
+        <footer className="method">
+          <h2>How we counted</h2>
+          <p>
+            On {scanned.toUTCString().replace(" GMT", " UTC")} we read every trader account of the Phoenix program on Solana mainnet and
+            the public state of each wallet with an open position: {net.positions.toLocaleString("en-US")} positions,{" "}
+            {net.tradersView.withOpenPositions.toLocaleString("en-US")} traders. {net.byVerdict.no_stop.positions.toLocaleString("en-US")}{" "}
+            positions had no stop-loss order. Market makers who quote through Phoenix splines cannot place stops and are left out. FX pairs
+            trade at very high leverage and are left out of the 10% count. Median size of the {near?.positions} positions within 10%: $
+            {near?.medianPositionUsd}.
+          </p>
+          <p>
+            Covered never holds funds and never closes anything for you. The fix is Phoenix's own stop-loss, signed in your wallet.
+          </p>
+        </footer>
+      )}
+    </main>
+  );
+}
+
+function PositionCard({ d }: { d: Diagnosis }) {
+  const stop = d.stopUsd ?? null;
+  const suggestion = stop === null ? suggestedStop(d) : null;
+  const tone = d.verdict === "covered" ? "ok" : d.distanceToLiquidationPct !== null && d.distanceToLiquidationPct <= 10 ? "hot" : "warn";
+
+  return (
+    <article className={`card ${tone}`}>
+      <div className="card-head">
+        <h3>
+          {d.symbol} {d.side}
+        </h3>
+        <p className="size">${fmt(d.notionalUsd)} position</p>
+      </div>
+      <p className="verdict">{headline(d)}</p>
+      {d.markUsd !== null && d.liquidationUsd !== null && <Meter d={d} stop={stop} suggestion={suggestion} />}
+      {suggestion !== null && (
+        <p className="advice">
+          The dashed line is a stop at ${fmt(suggestion)}. It would close this {d.side} halfway to liquidation, on your terms.
+        </p>
+      )}
+    </article>
+  );
+}
+
+function headline(d: Diagnosis): string {
+  const dist = d.distanceToLiquidationPct;
+  const move = d.side === "long" ? "drop" : "rise";
+  if (d.liquidationUsd === null) return "This position cannot be liquidated at the current margin.";
+  if (d.verdict === "covered") return `Covered. Your stop at $${fmt(d.stopUsd!)} fires before liquidation at $${fmt(d.liquidationUsd)}.`;
+  if (d.verdict === "stop_after_liquidation") return `Your stop sits past the liquidation price. Liquidation at $${fmt(d.liquidationUsd)} comes first.`;
+  if (d.verdict === "partial_stop") return `Your stop closes only ${d.stopCoverPct.toFixed(0)}% of this position.`;
+  return `No stop-loss. A ${dist!.toFixed(1)}% ${move} in ${d.symbol} liquidates this position at $${fmt(d.liquidationUsd)}.`;
+}
+
+// One scale for every card: the track shows the price moving against you, from
+// 4% in your favour on the right to 25% against you on the left. A position 3%
+// from liquidation looks close and one 20% away looks far, card after card.
+const AGAINST = 25;
+const FAVOUR = 4;
+
+function Meter({ d, stop, suggestion }: { d: Diagnosis; stop: number | null; suggestion: number | null }) {
+  const mark = d.markUsd!;
+  const liq = d.liquidationUsd!;
+  const against = (x: number) => ((d.side === "long" ? mark - x : x - mark) / mark) * 100;
+  const pos = (x: number) => ((AGAINST - against(x)) / (AGAINST + FAVOUR)) * 100;
+  const liqAt = Math.max(0, pos(liq));
+  const far = against(liq) > AGAINST;
+  return (
+    <div className="meter" role="img" aria-label={`Now ${fmt(mark)}, liquidation ${fmt(liq)}${stop ? `, stop ${fmt(stop)}` : ", no stop"}`}>
+      <div className="track">
+        <div className="danger" style={{ width: `${liqAt}%` }} />
+        <Tick at={liqAt} cls={liqAt > 50 ? "liq flip" : "liq"}label={far ? `Liquidation $${fmt(liq)}, off scale` : `Liquidation $${fmt(liq)}`} />
+        <Tick at={pos(mark)} cls="mark" label={`Now $${fmt(mark)}`} />
+        {stop !== null && (
+          <Tick
+            at={pos(stop)}
+            cls={pos(stop) < 15 ? "stop edge-l" : pos(stop) > 85 ? "stop edge-r" : "stop"}
+            label={pos(stop) < 0 ? `Stop $${fmt(stop)}, off scale` : `Stop $${fmt(stop)}`}
+          />
+        )}
+        {suggestion !== null && <Tick at={pos(suggestion)} cls="ghost" label="" />}
+      </div>
+    </div>
+  );
+}
+
+function Tick({ at, cls, label }: { at: number; cls: string; label: string }) {
+  const clamped = Math.max(0, Math.min(100, at));
+  return (
+    <div className={`tick ${cls}`} style={{ left: `${clamped}%` }}>
+      <span>{label}</span>
+    </div>
+  );
+}
+
+// Money on screen: whole dollars above 1,000, cents above 1, four significant
+// digits for sub-dollar tokens like kPEPE.
+const fmt = (x: number) =>
+  x >= 1000
+    ? x.toLocaleString("en-US", { maximumFractionDigits: 0 })
+    : x >= 1
+      ? x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : x.toLocaleString("en-US", { maximumSignificantDigits: 4 });
+
+const short = (a: string) => `${a.slice(0, 4)}...${a.slice(-4)}`;

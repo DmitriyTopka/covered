@@ -16,7 +16,8 @@ import {
   signature as toSignature,
   blockhash as blockhashOf,
 } from "@solana/kit";
-import type { Located } from "./api";
+import { Direction, Side, getPlacePositionConditionalOrderDecoder } from "@ellipsis-labs/rise";
+import { marketDecimals, type Located, type MarketInfo } from "./api";
 
 const API = "https://perp-api.phoenix.trade";
 // The default mainnet endpoint refuses browser requests (403); PublicNode accepts them.
@@ -65,6 +66,38 @@ function checkInstructions(ixs: ApiIx[]): Uint8Array[] {
   return data;
 }
 
+// The allowlist above says what kind of instruction this is. This reads what
+// it actually does and compares it with what the trader was shown: the right
+// market, a stop on the losing side that closes (never opens), 100% of the
+// position, the trigger price on screen, at most 10% slippage, and no signer
+// or payer other than the trader.
+function checkStopContent(ixs: ApiIx[], data: Uint8Array[], owner: string, d: Located, market: MarketInfo, trigger: number) {
+  const place = ixs.at(-1)!;
+  const refuse = (why: string) => {
+    throw new Error(`Phoenix's stop did not match what you were shown (${why}), so the page refused it. Nothing was signed.`);
+  };
+  let o: ReturnType<ReturnType<typeof getPlacePositionConditionalOrderDecoder>["decode"]>;
+  try {
+    o = getPlacePositionConditionalOrderDecoder().decode(data.at(-1)!);
+  } catch {
+    return refuse("unreadable instruction");
+  }
+  const long = d.side === "long";
+  const t = long ? o.lessTriggerOrder : o.greaterTriggerOrder;
+  if (o.assetId !== market.assetId) refuse("market");
+  if (!t || (long ? o.greaterTriggerOrder : o.lessTriggerOrder) !== null) refuse("direction");
+  if (t!.triggerDirection !== (long ? Direction.LessThan : Direction.GreaterThan)) refuse("direction");
+  if (t!.tradeSide !== (long ? Side.Ask : Side.Bid)) refuse("side");
+  if (o.sizeBaseLots !== null || Number(o.sizePercent) !== 100) refuse("size");
+  const trig = Number(t!.triggerPrice) * d.usdPerTick;
+  const exec = Number(t!.executionPrice) * d.usdPerTick;
+  if (!(d.usdPerTick > 0) || Math.abs(trig - trigger) / trigger > 0.01) refuse("price");
+  const slip = (long ? trig - exec : exec - trig) / trig;
+  if (slip < 0 || slip > SLIPPAGE + 0.005) refuse("slippage");
+  if (!place.keys.some((k) => k.pubkey === market.marketPubkey)) refuse("market");
+  for (const ix of ixs) if (ix.keys.some((k) => k.isSigner && k.pubkey !== owner)) refuse("signer");
+}
+
 export interface PreparedStop {
   tx: Uint8Array;
   depositSol: number; // one-time account deposit when this is the wallet's first Phoenix stop
@@ -111,6 +144,9 @@ export async function prepareStop(owner: string, d: Located, trigger: number): P
   }
   const ixs = (await res.json()) as ApiIx[];
   const data = checkInstructions(ixs);
+  const market = (await marketDecimals()).get(d.symbol);
+  if (!market) throw new Error("Phoenix does not list this market right now. Nothing was signed.");
+  checkStopContent(ixs, data, owner, d, market, trigger);
 
   const { value: blockhash } = await rpc.getLatestBlockhash().send();
   const message = pipe(

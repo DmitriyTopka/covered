@@ -6,6 +6,14 @@ const API = "https://perp-api.phoenix.trade";
 interface MarketRow {
   symbol: string;
   baseLotsDecimals: number;
+  assetId: number;
+  marketPubkey: string;
+}
+
+export interface MarketInfo {
+  decimals: number;
+  assetId: number;
+  marketPubkey: string;
 }
 
 const TIMEOUT_MS = 15_000;
@@ -24,10 +32,13 @@ async function getJson(url: string) {
 }
 
 // Cached on success only, so one failed call does not break every later check.
-let decimals: Promise<Map<string, number>> | null = null;
-function marketDecimals() {
+let decimals: Promise<Map<string, MarketInfo>> | null = null;
+export function marketDecimals() {
   decimals ??= getJson(`${API}/v1/view/exchange/markets`)
-    .then((ms: MarketRow[]) => new Map(ms.map((m) => [m.symbol, m.baseLotsDecimals])))
+    .then(
+      (ms: MarketRow[]) =>
+        new Map(ms.map((m) => [m.symbol, { decimals: m.baseLotsDecimals, assetId: m.assetId, marketPubkey: m.marketPubkey }])),
+    )
     .catch((e) => {
       decimals = null;
       throw e;
@@ -38,7 +49,9 @@ function marketDecimals() {
 export const isAddress = (s: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s.trim());
 
 // Where a position lives, so a stop can be placed on that exact account.
-export type Located = Diagnosis & { pdaIndex: number; subaccountIndex: number };
+// usdPerTick turns Phoenix price ticks into dollars, so the page can read the
+// stop price back out of the instruction it is about to sign.
+export type Located = Diagnosis & { pdaIndex: number; subaccountIndex: number; usdPerTick: number };
 
 export interface WalletResult {
   found: boolean; // false when the wallet has never opened a Phoenix trader account
@@ -67,7 +80,8 @@ export async function diagnoseWallet(address: string): Promise<WalletResult> {
       for (const p of sub.positions ?? []) {
         if (Number(p.basePositionLots) === 0) continue;
         out.push({
-          ...diagnose(p, sub.margin?.positions?.[p.symbol], dec.get(p.symbol)),
+          ...diagnose(p, sub.margin?.positions?.[p.symbol], dec.get(p.symbol)?.decimals),
+          usdPerTick: Number(p.entryPriceTicks) > 0 ? Number(p.entryPriceUsd) / Number(p.entryPriceTicks) : 0,
           pdaIndex: PDA_INDEXES[i],
           subaccountIndex: Number(sub.subaccountIndex ?? 0),
         });

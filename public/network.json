@@ -9,12 +9,17 @@
   "traders": 1573,
   "traderAccounts": 1575,
   "tradersFailed": 0,
-  "positions": 3416,
-  "notionalUsd": 93465077,
+  "excludedSplineMarketMakers": {
+    "wallets": 4,
+    "positions": 124
+  },
+  "note": "All counts below exclude spline market makers, who cannot place stop losses. FX pairs are left out of nearLiquidation.",
+  "positions": 3292,
+  "notionalUsd": 80313780,
   "byVerdict": {
     "no_stop": {
-      "positions": 3134,
-      "notionalUsd": 92200661
+      "positions": 3010,
+      "notionalUsd": 79049364
     },
     "stop_after_liquidation": {
       "positions": 0,
@@ -30,26 +35,26 @@
     }
   },
   "liquidatable": {
-    "positions": 2594,
+    "positions": 2520,
     "byVerdict": {
-      "no_stop": 2353,
+      "no_stop": 2279,
       "stop_after_liquidation": 0,
       "partial_stop": 0,
       "covered": 241
     }
   },
   "tradersView": {
-    "withOpenPositions": 1533,
-    "withAtLeastOneLiquidatableUnprotected": 1315,
-    "smallBooks_upTo5Positions": 1465,
-    "smallBooksWithLiquidatableUnprotected": 1253,
+    "withOpenPositions": 1529,
+    "withAtLeastOneLiquidatableUnprotected": 1311,
+    "smallBooks_upTo5Positions": 1464,
+    "smallBooksWithLiquidatableUnprotected": 1252,
     "anyStopAtAll": 144
   },
   "nearLiquidation": {
     "excludedFxSymbols": [
       "USDJPY",
-      "EURUSD",
-      "GBPUSD"
+      "GBPUSD",
+      "EURUSD"
     ],
     "fxPositionsWithin10pct": 32,
     "within5pct": {
@@ -86,78 +91,78 @@
   "bySymbolTop": [
     {
       "symbol": "SOL",
-      "positions": 513,
-      "unprotected": 485
+      "positions": 510,
+      "unprotected": 482
     },
     {
       "symbol": "BTC",
-      "positions": 376,
-      "unprotected": 338
+      "positions": 373,
+      "unprotected": 335
     },
     {
       "symbol": "ETH",
-      "positions": 120,
-      "unprotected": 110
+      "positions": 117,
+      "unprotected": 107
     },
     {
       "symbol": "HYPE",
-      "positions": 110,
-      "unprotected": 105
+      "positions": 108,
+      "unprotected": 103
     },
     {
       "symbol": "NVDA",
-      "positions": 108,
-      "unprotected": 99
+      "positions": 107,
+      "unprotected": 98
     },
     {
       "symbol": "ANT",
-      "positions": 84,
-      "unprotected": 74
+      "positions": 83,
+      "unprotected": 73
     },
     {
       "symbol": "ZEC",
-      "positions": 71,
-      "unprotected": 67
+      "positions": 69,
+      "unprotected": 65
     },
     {
       "symbol": "SPCX",
-      "positions": 61,
-      "unprotected": 58
+      "positions": 59,
+      "unprotected": 56
     },
     {
       "symbol": "GOOGL",
-      "positions": 48,
-      "unprotected": 45
+      "positions": 47,
+      "unprotected": 44
     },
     {
       "symbol": "GOLD",
-      "positions": 47,
-      "unprotected": 46
+      "positions": 46,
+      "unprotected": 45
     },
     {
       "symbol": "JUP",
-      "positions": 46,
-      "unprotected": 41
-    },
-    {
-      "symbol": "PUMP",
-      "positions": 41,
+      "positions": 45,
       "unprotected": 40
     },
     {
-      "symbol": "TSLA",
+      "symbol": "PUMP",
       "positions": 40,
-      "unprotected": 34
+      "unprotected": 39
+    },
+    {
+      "symbol": "TSLA",
+      "positions": 39,
+      "unprotected": 33
     },
     {
       "symbol": "NEAR",
-      "positions": 38,
-      "unprotected": 37
+      "positions": 37,
+      "unprotected": 36
     },
     {
       "symbol": "MON",
-      "positions": 33,
-      "unprotected": 28
+      "positions": 32,
+      "unprotected": 27
     }
   ]
 }

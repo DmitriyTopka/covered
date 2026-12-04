@@ -38,6 +38,10 @@ function base58(bytes: Uint8Array): string {
   return s;
 }
 
+// Spline traders (market makers quoting through Phoenix splines) cannot place stop
+// losses at all, so they are flagged and left out of the headline counts.
+const splineWallets = new Set<string>();
+
 async function fetchTraderAccounts(): Promise<{ authority: string; pda: number }[]> {
   // The public RPC caps data per IP (this pull is ~340 MB). CACHE=1 reuses the last
   // pull from data/ for the list of traders; positions and stops are always fresh.
@@ -67,6 +71,7 @@ async function fetchTraderAccounts(): Promise<{ authority: string; pda: number }
   const out = new Map<string, { authority: string; pda: number }>();
   for (const a of json.result) {
     const t = decodeTrader(Buffer.from(a.account.data[0], "base64"));
+    if (Number(t.numMarketsWithSplines) > 0) splineWallets.add(String(t.authority));
     const open = (t.positions?.entries ?? []).some((e: { value: { baseLotPosition: bigint | string } }) => String(e.value.baseLotPosition) !== "0");
     if (open) out.set(`${t.authority}:${t.traderPdaIndex}`, { authority: String(t.authority), pda: t.traderPdaIndex });
   }
@@ -95,6 +100,7 @@ async function main() {
   // FROM=data/scan-....json rebuilds the aggregates from a saved scan, no network calls
   // except the market list.
   if (process.env.FROM) {
+    await fetchTraderAccounts(); // fills splineWallets (use CACHE=1)
     const saved = JSON.parse(readFileSync(process.env.FROM, "utf8"));
     const network = aggregate(saved.rows, saved.network, fx);
     writeFileSync("public/network.json", JSON.stringify(network, null, 2));
@@ -171,7 +177,9 @@ function median(xs: number[]): number {
   return s[Math.floor(s.length / 2)];
 }
 
-function aggregate(rows: Row[], meta: Meta, fx: Set<string>) {
+function aggregate(allRows: Row[], meta: Meta, fx: Set<string>) {
+  const rows = allRows.filter((r) => !splineWallets.has(r.authority));
+  const spline = allRows.filter((r) => splineWallets.has(r.authority));
   const count = (v: Verdict) => rows.filter((r) => r.verdict === v).length;
   const usd = (v: Verdict) => rows.filter((r) => r.verdict === v).reduce((s, r) => s + r.notionalUsd, 0);
   const liquidatable = rows.filter((r) => r.liquidationUsd !== null);
@@ -184,6 +192,8 @@ function aggregate(rows: Row[], meta: Meta, fx: Set<string>) {
     traders: meta.traders,
     traderAccounts: meta.traderAccounts,
     tradersFailed: meta.tradersFailed,
+    excludedSplineMarketMakers: { wallets: new Set(spline.map((r) => r.authority)).size, positions: spline.length },
+    note: "All counts below exclude spline market makers, who cannot place stop losses. FX pairs are left out of nearLiquidation.",
     positions: rows.length,
     notionalUsd: Math.round(rows.reduce((s, r) => s + r.notionalUsd, 0)),
     byVerdict: Object.fromEntries(verdicts.map((v) => [v, { positions: count(v), notionalUsd: Math.round(usd(v)) }])),

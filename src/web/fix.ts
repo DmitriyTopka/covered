@@ -16,7 +16,7 @@ import {
   signature as toSignature,
   blockhash as blockhashOf,
 } from "@solana/kit";
-import { Direction, Side, getPlacePositionConditionalOrderDecoder } from "@ellipsis-labs/rise";
+import { Direction, Side, StopLossOrderKind, getPlacePositionConditionalOrderDecoder } from "@ellipsis-labs/rise";
 import { marketDecimals, type Located, type MarketInfo } from "./api";
 
 const API = "https://perp-api.phoenix.trade";
@@ -94,8 +94,14 @@ function checkStopContent(ixs: ApiIx[], data: Uint8Array[], owner: string, d: Lo
   if (!(d.usdPerTick > 0) || Math.abs(trig - trigger) / trigger > 0.01) refuse("price");
   const slip = (long ? trig - exec : exec - trig) / trig;
   if (slip < 0 || slip > SLIPPAGE + 0.005) refuse("slippage");
-  if (!place.keys.some((k) => k.pubkey === market.marketPubkey)) refuse("market");
-  for (const ix of ixs) if (ix.keys.some((k) => k.isSigner && k.pubkey !== owner)) refuse("signer");
+  if (t!.orderKind !== StopLossOrderKind.IOC) refuse("order type");
+  // Accounts by position, as laid out in the Rise SDK builder: program, log
+  // authority, global config, payer, trader, asset map, two arena accounts,
+  // orderbook, spline, trader wallet, conditional orders, system program.
+  const k = place.keys.map((x) => x.pubkey);
+  if (k.length !== 13 || k[0] !== PHOENIX || k[3] !== owner || k[8] !== market.marketPubkey || k[10] !== owner)
+    refuse("accounts");
+  for (const ix of ixs) if (ix.keys.some((x) => x.isSigner && x.pubkey !== owner)) refuse("signer");
 }
 
 export interface PreparedStop {

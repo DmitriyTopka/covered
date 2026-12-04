@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Diagnosis } from "../classify";
 import { diagnoseWallet, isAddress, loadNetwork, type Located, type Network } from "./api";
-import { confirm, prepareStop } from "./fix";
+import { confirm, prepareStop, type Landing, type PreparedStop } from "./fix";
 import { connectSolflare, signAndSend, type Connected } from "./wallet";
 
 // Suggested stop, only for positions 2% to 50% from liquidation: halfway there,
@@ -26,6 +26,9 @@ export function App() {
   const [address, setAddress] = useState("");
   const [state, setState] = useState<State>({ kind: "idle" });
   const [wallet, setWallet] = useState<Connected | null>(null);
+  // Stops this page has sent, by position. Kept outside the cards so a refresh
+  // of the wallet never hides the result or brings the button back.
+  const [placed, setPlaced] = useState<Record<string, Placed>>({});
 
   useEffect(() => {
     loadNetwork().then(setNet).catch(() => setNet(null));
@@ -37,6 +40,7 @@ export function App() {
       setState({ kind: "error", message: "That is not a Solana address. Paste the wallet you trade with on Phoenix." });
       return;
     }
+    if (state.kind !== "done" || state.owner !== addr.trim()) setPlaced({});
     setState({ kind: "loading" });
     try {
       const { found, positions } = await diagnoseWallet(addr);
@@ -44,6 +48,30 @@ export function App() {
     } catch (err) {
       setState({ kind: "error", message: (err as Error).message });
     }
+  }
+
+  // After a confirmed stop: re-read quietly, without hiding the cards, until
+  // Phoenix's API shows the new stop (up to about 30 seconds).
+  async function settle(owner: string, key: string) {
+    for (let i = 0; i < 8; i++) {
+      try {
+        const { found, positions } = await diagnoseWallet(owner);
+        setState((s) => (s.kind === "done" && s.owner === owner ? { ...s, positions, found } : s));
+        const p = positions.find((x) => posKey(x) === key);
+        if (!p || p.verdict !== "no_stop") return;
+      } catch {
+        // a failed re-read changes nothing on screen; try again
+      }
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+  }
+
+  function onSent(owner: string, key: string, sig: string, price: number, recentBlockhash: string) {
+    setPlaced((m) => ({ ...m, [key]: { sig, price, status: "pending" } }));
+    confirm(sig, recentBlockhash).then((status) => {
+      setPlaced((m) => ({ ...m, [key]: { sig, price, status } }));
+      if (status === "confirmed" || status === "unknown") settle(owner, key);
+    });
   }
 
   async function connect() {
@@ -130,9 +158,26 @@ export function App() {
             <p className="who">
               {state.positions.length} open {state.positions.length === 1 ? "position" : "positions"} for {state.label}
             </p>
-            {state.positions.map((d, i) => (
-              <PositionCard key={i} d={d} owner={state.owner} wallet={wallet} onFixed={() => state.owner && check(undefined, state.owner)} />
-            ))}
+            {state.positions.map((d, i) => {
+              const key = "pdaIndex" in d ? posKey(d) : `sample-${i}`;
+              const owner = state.owner;
+              return (
+                <PositionCard
+                  key={key}
+                  d={d}
+                  owner={owner}
+                  wallet={wallet}
+                  placed={placed[key] ?? null}
+                  onSent={(sig, price, bh) => owner && onSent(owner, key, sig, price, bh)}
+                  onRetry={() =>
+                    setPlaced((m) => {
+                      const { [key]: _, ...rest } = m;
+                      return rest;
+                    })
+                  }
+                />
+              );
+            })}
           </>
         )}
       </section>
@@ -162,12 +207,16 @@ function PositionCard({
   d,
   owner,
   wallet,
-  onFixed,
+  placed,
+  onSent,
+  onRetry,
 }: {
   d: Diagnosis | Located;
   owner: string | null;
   wallet: Connected | null;
-  onFixed: () => void;
+  placed: Placed | null;
+  onSent: (sig: string, price: number, recentBlockhash: string) => void;
+  onRetry: () => void;
 }) {
   const stop = d.stopUsd ?? null;
   const suggestion = stop === null ? suggestedStop(d) : null;
@@ -191,8 +240,9 @@ function PositionCard({
         </p>
       )}
       {suggestion !== null && d.verdict === "no_stop" && owner !== null && "pdaIndex" in d && (
-        <Fix d={d} owner={owner} wallet={wallet} price={suggestion.price} onFixed={onFixed} />
+        placed === null && <Fix d={d} owner={owner} wallet={wallet} price={suggestion.price} onSent={onSent} />
       )}
+      {placed !== null && <PlacedNote p={placed} onRetry={onRetry} />}
       {stop === null && suggestion === null && dist !== null && dist < 2 && (
         <p className="advice">This is too close to liquidation for a stop to help much. Adding margin or cutting size buys room.</p>
       )}
@@ -203,84 +253,102 @@ function PositionCard({
   );
 }
 
+// A stop the page has sent. "pending" until the network answers.
+type Placed = { sig: string; price: number; status: "pending" | Landing };
+
+const posKey = (d: Located) => `${d.pdaIndex}-${d.subaccountIndex}-${d.symbol}`;
+
 type FixState =
   | { kind: "idle" }
   | { kind: "busy"; note: string }
-  | { kind: "ready"; tx: Uint8Array; depositSol: number; price: number }
-  | { kind: "sent"; sig: string; confirmed: boolean }
+  | { kind: "ready"; stop: PreparedStop; price: number; refreshed: boolean }
   | { kind: "error"; message: string };
 
-// Two steps on purpose: the dry run result and the cost are on screen before
-// the wallet asks for a signature.
-function Fix({ d, owner, wallet, price, onFixed }: { d: Located; owner: string; wallet: Connected | null; price: number; onFixed: () => void }) {
-  const [st, setSt] = useState<FixState>({ kind: "idle" });
-  if (!wallet) return <p className="fix-note">Connect Solflare with this wallet to set this stop in one signature.</p>;
-  if (wallet.account.address !== owner)
-    return <p className="fix-note">The connected wallet is not the one you checked, so it cannot set this stop.</p>;
+// A transaction built more than this long ago is rebuilt before signing:
+// its blockhash expires after about a minute.
+const STALE_MS = 45_000;
 
-  async function prepare() {
-    setSt({ kind: "busy", note: "Building the stop and testing it on Solana" });
+const usd = (x: number) => (x >= 1 ? x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : fmt(x));
+
+// Two steps on purpose: the test result and the cost are on screen before
+// the wallet asks for approval.
+function Fix({
+  d,
+  owner,
+  wallet,
+  price,
+  onSent,
+}: {
+  d: Located;
+  owner: string;
+  wallet: Connected | null;
+  price: number;
+  onSent: (sig: string, price: number, recentBlockhash: string) => void;
+}) {
+  const [st, setSt] = useState<FixState>({ kind: "idle" });
+  if (!wallet) return <p className="fix-note">Connect Solflare with this wallet to set this stop in one approval.</p>;
+  if (wallet.account.address !== owner)
+    return (
+      <p className="fix-note">
+        Solflare is on a different wallet ({short(wallet.account.address)}). Switch accounts in Solflare to set this stop.
+      </p>
+    );
+
+  async function prepare(refreshed = false) {
+    setSt({ kind: "busy", note: "Testing this stop on Solana" });
     try {
       // Prices move between the check and the click, so the stop is
       // recomputed from a fresh read of the same position.
-      const fresh = (await diagnoseWallet(owner)).positions.find(
-        (x) => x.symbol === d.symbol && x.pdaIndex === d.pdaIndex && x.subaccountIndex === d.subaccountIndex,
-      );
+      const fresh = (await diagnoseWallet(owner)).positions.find((x) => posKey(x) === posKey(d));
       if (!fresh || fresh.verdict !== "no_stop") throw new Error("This position changed since the check. Check the wallet again.");
       const s = suggestedStop(fresh);
       if (!s) throw new Error("This position is now too close to liquidation for a useful stop. Adding margin or cutting size buys room.");
-      const p = await prepareStop(owner, fresh, s.price);
-      setSt({ kind: "ready", ...p, price: s.price });
+      const stop = await prepareStop(owner, fresh, s.price);
+      setSt({ kind: "ready", stop, price: s.price, refreshed });
     } catch (e) {
       setSt({ kind: "error", message: (e as Error).message });
     }
   }
-  async function sign(tx: Uint8Array) {
-    setSt({ kind: "busy", note: "Waiting for your signature in Solflare" });
-    let sig: string;
+
+  async function approve(stop: PreparedStop, stopPrice: number) {
+    if (Date.now() - stop.builtAt > STALE_MS) return prepare(true);
+    setSt({ kind: "busy", note: "Check Solflare to approve" });
     try {
-      sig = await signAndSend(wallet!, tx);
-    } catch {
-      setSt({ kind: "error", message: "The signature was not given, so nothing was sent. Your position is unchanged." });
-      return;
-    }
-    setSt({ kind: "sent", sig, confirmed: false });
-    try {
-      const ok = await confirm(sig);
-      setSt({ kind: "sent", sig, confirmed: ok });
-      if (ok) onFixed();
+      const sig = await signAndSend(wallet!, stop.tx);
+      onSent(sig, stopPrice, stop.blockhash);
     } catch (e) {
-      setSt({ kind: "error", message: (e as Error).message });
+      const m = String((e as Error)?.message ?? "");
+      const code = (e as { code?: number })?.code;
+      setSt({
+        kind: "error",
+        message:
+          code === 4001 || /reject|cancel|denied|declin/i.test(m)
+            ? "You cancelled in Solflare. Nothing was sent."
+            : "Solflare couldn't send it. Nothing changed.",
+      });
     }
   }
 
   return (
     <div className="fix" aria-live="polite">
       {st.kind === "idle" && (
-        <button type="button" onClick={prepare}>
-          Set stop at ${fmt(price)}
+        <button type="button" onClick={() => prepare()}>
+          Set stop-loss at ${usd(price)}
         </button>
       )}
       {st.kind === "busy" && <p className="fix-note">{st.note}...</p>}
       {st.kind === "ready" && (
         <>
           <p className="fix-note">
-            Dry run passed: Phoenix accepts a stop on the whole position at ${fmt(st.price)}. Network fee about 0.000005 SOL
-            {st.depositSol > 0 ? `, plus a one-time ${st.depositSol.toFixed(4)} SOL deposit for your first Phoenix stop account` : ""}.
+            {st.refreshed ? "Prices moved, so we rebuilt it. " : ""}
+            Tested on Solana: if {d.symbol} {d.side === "long" ? "falls" : "rises"} to ${usd(st.price)}, Phoenix closes your
+            whole position. Cost: under $0.01 in network fees
+            {st.stop.depositSol > 0 ? `, plus ${st.stop.depositSol.toFixed(4)} SOL once to open your Phoenix stop account` : ""}.
           </p>
-          <button type="button" onClick={() => sign(st.tx)}>
-            Sign in Solflare
+          <button type="button" onClick={() => approve(st.stop, st.price)}>
+            Approve in Solflare
           </button>
         </>
-      )}
-      {st.kind === "sent" && (
-        <p className="fix-note">
-          {st.confirmed ? "Stop is set. " : "Sent, still waiting for confirmation. "}
-          <a href={`https://solscan.io/tx/${st.sig}`} target="_blank" rel="noreferrer">
-            See it on Solscan
-          </a>
-          .
-        </p>
       )}
       {st.kind === "error" && (
         <p className="fix-note error-text">
@@ -290,6 +358,38 @@ function Fix({ d, owner, wallet, price, onFixed }: { d: Located; owner: string; 
           </button>
         </p>
       )}
+    </div>
+  );
+}
+
+// Stays on the card after the wallet refreshes, so the result never vanishes.
+function PlacedNote({ p, onRetry }: { p: Placed; onRetry: () => void }) {
+  const link = (
+    <a href={`https://solscan.io/tx/${p.sig}`} target="_blank" rel="noreferrer">
+      View on Solscan
+    </a>
+  );
+  const text = {
+    pending: "Sent. Waiting for Solana to confirm...",
+    confirmed: `Stop-loss set at $${usd(p.price)}.`,
+    unknown: "Sent. Solana hasn't confirmed it yet, check Solscan in a minute.",
+    failed: "Solana rejected the transaction. Your position is unchanged.",
+    dropped: "Solana dropped the transaction before it landed. Nothing changed.",
+  }[p.status];
+  const retry = p.status === "failed" || p.status === "dropped";
+  return (
+    <div className="fix" aria-live="polite">
+      <p className={`fix-note${retry ? " error-text" : p.status === "confirmed" ? " ok-text" : ""}`}>
+        {text} {link}.
+        {retry && (
+          <>
+            {" "}
+            <button type="button" className="link" onClick={onRetry}>
+              Try again
+            </button>
+          </>
+        )}
+      </p>
     </div>
   );
 }

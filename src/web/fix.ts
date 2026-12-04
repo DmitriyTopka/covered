@@ -14,6 +14,7 @@ import {
   setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash,
   signature as toSignature,
+  blockhash as blockhashOf,
 } from "@solana/kit";
 import type { Located } from "./api";
 
@@ -67,6 +68,8 @@ function checkInstructions(ixs: ApiIx[]): Uint8Array[] {
 export interface PreparedStop {
   tx: Uint8Array;
   depositSol: number; // one-time account deposit when this is the wallet's first Phoenix stop
+  blockhash: string; // once the network stops accepting it, the transaction can no longer land
+  builtAt: number; // ms; the blockhash goes stale after about a minute
 }
 
 // Phoenix accepts a stop on the wrong side of the price, and it would fire at
@@ -146,17 +149,36 @@ export async function prepareStop(owner: string, d: Located, trigger: number): P
   // Anything above the 5,000 lamport network fee is the account deposit.
   const depositSol = spent > 5000n ? Number(spent - 5000n) / 1e9 : 0;
 
-  return { tx: new Uint8Array(getTransactionEncoder().encode(compiled)), depositSol };
+  return {
+    tx: new Uint8Array(getTransactionEncoder().encode(compiled)),
+    depositSol,
+    blockhash: blockhash.blockhash,
+    builtAt: Date.now(),
+  };
 }
 
-// Waits up to 40 seconds for the network to confirm the signature.
-export async function confirm(sig: string): Promise<boolean> {
-  for (let i = 0; i < 20; i++) {
-    const { value } = await rpc.getSignatureStatuses([toSignature(sig)]).send();
-    const s = value[0];
-    if (s?.err) throw new Error("Solana rejected the transaction. Your position is unchanged.");
-    if (s?.confirmationStatus === "confirmed" || s?.confirmationStatus === "finalized") return true;
+export type Landing = "confirmed" | "failed" | "dropped" | "unknown";
+
+// Watches the signature until it is confirmed, until the network can no longer
+// include it ("dropped"), or for about a minute ("unknown"). A failing RPC call
+// is retried, never read as a failed stop: the transaction may already be in.
+export async function confirm(sig: string, recentBlockhash: string): Promise<Landing> {
+  for (let i = 0; i < 30; i++) {
+    try {
+      const { value } = await rpc.getSignatureStatuses([toSignature(sig)], { searchTransactionHistory: true }).send();
+      const s = value[0];
+      if (s?.err) return "failed";
+      if (s?.confirmationStatus === "confirmed" || s?.confirmationStatus === "finalized") return "confirmed";
+      // getBlockHeight on PublicNode returns the slot, so expiry is read from
+      // isBlockhashValid instead.
+      if (!s) {
+        const { value: valid } = await rpc.isBlockhashValid(blockhashOf(recentBlockhash), { commitment: "confirmed" }).send();
+        if (!valid) return "dropped";
+      }
+    } catch {
+      // RPC hiccup or rate limit; keep watching
+    }
     await new Promise((r) => setTimeout(r, 2000));
   }
-  return false;
+  return "unknown";
 }

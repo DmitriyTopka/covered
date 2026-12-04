@@ -269,3 +269,4 @@ button.secondary {
   font: 600 15px/1.4 var(--body);
   text-decoration: underline;
 }
+.ok-text { color: var(--stop); font-weight: 600; }

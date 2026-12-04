@@ -14,7 +14,7 @@
 
 import { createPhoenixClient, decodeTrader } from "@ellipsis-labs/rise";
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { diagnose, type Diagnosis, type Verdict } from "./classify.ts";
 
 const RPC_URL = process.env.RPC_URL ?? "https://api.mainnet-beta.solana.com";
@@ -39,6 +39,13 @@ function base58(bytes: Uint8Array): string {
 }
 
 async function fetchTraderAccounts(): Promise<{ authority: string; pda: number }[]> {
+  // The public RPC caps data per IP (this pull is ~340 MB). CACHE=1 reuses the last
+  // pull from data/ for the list of traders; positions and stops are always fresh.
+  const cache = "data/cache-trader.json";
+  let json: { result?: { account: { data: [string, string] } }[]; error?: unknown };
+  if (process.env.CACHE === "1" && existsSync(cache)) {
+    json = JSON.parse(readFileSync(cache, "utf8"));
+  } else {
   const disc = createHash("sha256").update("account:trader").digest().subarray(0, 8);
   const res = await fetch(RPC_URL, {
     method: "POST",
@@ -50,8 +57,12 @@ async function fetchTraderAccounts(): Promise<{ authority: string; pda: number }
       params: [PHOENIX_PROGRAM, { encoding: "base64", filters: [{ memcmp: { offset: 0, bytes: base58(disc) } }] }],
     }),
   });
-  const json = (await res.json()) as { result?: { account: { data: [string, string] } }[]; error?: unknown };
+  json = (await res.json()) as typeof json;
   if (!json.result) throw new Error("getProgramAccounts failed: " + JSON.stringify(json.error));
+  mkdirSync("data", { recursive: true });
+  writeFileSync(cache, JSON.stringify(json));
+  }
+  if (!json.result) throw new Error("no trader accounts");
   console.log(`trader accounts on chain: ${json.result.length}`);
   const out = new Map<string, { authority: string; pda: number }>();
   for (const a of json.result) {
@@ -65,13 +76,36 @@ async function fetchTraderAccounts(): Promise<{ authority: string; pda: number }
 
 interface Row extends Diagnosis {
   authority: string;
+  subaccount: number;
 }
 
 async function main() {
+  const client = createPhoenixClient({ apiUrl: API_URL });
+  const markets = (await client.api.markets().getMarkets()) as {
+    symbol: string;
+    baseLotsDecimals: number;
+    metadata?: { assetClass?: string | null };
+  }[];
+  const decimals = new Map(markets.map((x) => [x.symbol, x.baseLotsDecimals]));
+  // FX pairs (no asset class in Phoenix metadata: EURUSD, GBPUSD, USDJPY) run at
+  // very high leverage, so liquidation is always ~1% away. They are left out of the
+  // "near liquidation" counts and reported apart.
+  const fx = new Set(markets.filter((x) => !x.metadata?.assetClass).map((x) => x.symbol));
+
+  // FROM=data/scan-....json rebuilds the aggregates from a saved scan, no network calls
+  // except the market list.
+  if (process.env.FROM) {
+    const saved = JSON.parse(readFileSync(process.env.FROM, "utf8"));
+    const network = aggregate(saved.rows, saved.network, fx);
+    writeFileSync("public/network.json", JSON.stringify(network, null, 2));
+    writeFileSync(process.env.FROM, JSON.stringify({ network, rows: saved.rows }, null, 1));
+    console.log(JSON.stringify(network, null, 2));
+    return;
+  }
+
   const startedAt = new Date();
   let owners = await fetchTraderAccounts();
   if (LIMIT > 0) owners = owners.slice(0, LIMIT);
-  const client = createPhoenixClient({ apiUrl: API_URL });
 
   const rows: Row[] = [];
   let failed = 0;
@@ -85,7 +119,11 @@ async function main() {
           for (const sub of s.snapshot.subaccounts) {
             for (const p of sub.positions ?? []) {
               if (Number(p.basePositionLots) === 0) continue;
-              rows.push({ authority: o.authority, ...diagnose(p as never, (sub.margin?.positions as never)?.[p.symbol]) });
+              rows.push({
+                authority: o.authority,
+                subaccount: sub.subaccountIndex,
+                ...diagnose(p as never, (sub.margin?.positions as never)?.[p.symbol], decimals.get(p.symbol)),
+              });
             }
           }
           break;
@@ -99,17 +137,53 @@ async function main() {
   }
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
+  const network = aggregate(
+    rows,
+    {
+      scannedAt: startedAt.toISOString(),
+      finishedAt: new Date().toISOString(),
+      traders: new Set(owners.map((o) => o.authority)).size, // unique wallets
+      traderAccounts: owners.length, // wallet + PDA index pairs
+      tradersFailed: failed,
+    },
+    fx,
+  );
+
+  mkdirSync("data", { recursive: true });
+  mkdirSync("public", { recursive: true });
+  const stamp = startedAt.toISOString().replace(/[:.]/g, "-");
+  writeFileSync(`data/scan-${stamp}.json`, JSON.stringify({ network, rows }, null, 1));
+  writeFileSync("public/network.json", JSON.stringify(network, null, 2));
+  console.log(JSON.stringify(network, null, 2));
+}
+
+interface Meta {
+  scannedAt: string;
+  finishedAt: string;
+  traders: number;
+  traderAccounts: number;
+  tradersFailed: number;
+}
+
+function median(xs: number[]): number {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+}
+
+function aggregate(rows: Row[], meta: Meta, fx: Set<string>) {
   const count = (v: Verdict) => rows.filter((r) => r.verdict === v).length;
   const usd = (v: Verdict) => rows.filter((r) => r.verdict === v).reduce((s, r) => s + r.notionalUsd, 0);
   const liquidatable = rows.filter((r) => r.liquidationUsd !== null);
   const verdicts: Verdict[] = ["no_stop", "stop_after_liquidation", "partial_stop", "covered"];
 
-  const network = {
-    scannedAt: startedAt.toISOString(),
-    finishedAt: new Date().toISOString(),
+  return {
+    scannedAt: meta.scannedAt,
+    finishedAt: meta.finishedAt,
     source: { program: PHOENIX_PROGRAM, api: API_URL, method: "getProgramAccounts(Trader) -> trader state snapshot per authority" },
-    traders: owners.length,
-    tradersFailed: failed,
+    traders: meta.traders,
+    traderAccounts: meta.traderAccounts,
+    tradersFailed: meta.tradersFailed,
     positions: rows.length,
     notionalUsd: Math.round(rows.reduce((s, r) => s + r.notionalUsd, 0)),
     byVerdict: Object.fromEntries(verdicts.map((v) => [v, { positions: count(v), notionalUsd: Math.round(usd(v)) }])),
@@ -133,6 +207,32 @@ async function main() {
         anyStopAtAll: all.filter((rs) => rs.some((r) => r.verdict !== "no_stop")).length,
       };
     })(),
+    // How close unprotected positions are to liquidation right now.
+    nearLiquidation: (() => {
+      const by = new Map<string, number>();
+      for (const r of rows) by.set(r.authority, (by.get(r.authority) ?? 0) + 1);
+      const unprotected = rows.filter((r) => r.verdict !== "covered" && r.distanceToLiquidationPct !== null);
+      const within = (pct: number, small: boolean) => {
+        const xs = unprotected.filter(
+          (r) => !fx.has(r.symbol) && r.distanceToLiquidationPct! <= pct && (!small || (by.get(r.authority) ?? 0) <= 5),
+        );
+        return {
+          positions: xs.length,
+          wallets: new Set(xs.map((r) => r.authority)).size,
+          notionalUsd: Math.round(xs.reduce((s, r) => s + r.notionalUsd, 0)),
+          medianPositionUsd: Math.round(median(xs.map((r) => r.notionalUsd))),
+        };
+      };
+      return {
+        excludedFxSymbols: [...fx],
+        fxPositionsWithin10pct: unprotected.filter((r) => fx.has(r.symbol) && r.distanceToLiquidationPct! <= 10).length,
+        within5pct: within(5, false),
+        within10pct: within(10, false),
+        within20pct: within(20, false),
+        smallBooks_within10pct: within(10, true),
+        smallBooks_within20pct: within(20, true),
+      };
+    })(),
     bySymbolTop: Object.entries(
       rows.reduce<Record<string, { positions: number; unprotected: number }>>((acc, r) => {
         acc[r.symbol] ??= { positions: 0, unprotected: 0 };
@@ -145,13 +245,6 @@ async function main() {
       .slice(0, 15)
       .map(([symbol, v]) => ({ symbol, ...v })),
   };
-
-  mkdirSync("data", { recursive: true });
-  mkdirSync("public", { recursive: true });
-  const stamp = startedAt.toISOString().replace(/[:.]/g, "-");
-  writeFileSync(`data/scan-${stamp}.json`, JSON.stringify({ network, rows }, null, 1));
-  writeFileSync("public/network.json", JSON.stringify(network, null, 2));
-  console.log(JSON.stringify(network, null, 2));
 }
 
 main().catch((e) => {

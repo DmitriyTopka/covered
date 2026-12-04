@@ -1,124 +1,163 @@
 {
-  "scannedAt": "2026-12-04T08:32:48.549Z",
-  "finishedAt": "2026-12-04T08:58:54.800Z",
+  "scannedAt": "2026-12-04T09:07:19.108Z",
+  "finishedAt": "2026-12-04T09:33:28.869Z",
   "source": {
     "program": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
     "api": "https://perp-api.phoenix.trade",
     "method": "getProgramAccounts(Trader) -> trader state snapshot per authority"
   },
-  "traders": 1576,
+  "traders": 1573,
+  "traderAccounts": 1575,
   "tradersFailed": 0,
-  "positions": 3422,
-  "notionalUsd": 92942499,
+  "positions": 3416,
+  "notionalUsd": 93465077,
   "byVerdict": {
     "no_stop": {
-      "positions": 3151,
-      "notionalUsd": 91709331
+      "positions": 3134,
+      "notionalUsd": 92200661
     },
     "stop_after_liquidation": {
-      "positions": 1,
-      "notionalUsd": 266
+      "positions": 0,
+      "notionalUsd": 0
     },
     "partial_stop": {
-      "positions": 32,
-      "notionalUsd": 62650
+      "positions": 0,
+      "notionalUsd": 0
     },
     "covered": {
-      "positions": 238,
-      "notionalUsd": 1170252
+      "positions": 282,
+      "notionalUsd": 1264416
     }
   },
   "liquidatable": {
-    "positions": 2601,
+    "positions": 2594,
     "byVerdict": {
-      "no_stop": 2371,
-      "stop_after_liquidation": 1,
-      "partial_stop": 28,
-      "covered": 201
+      "no_stop": 2353,
+      "stop_after_liquidation": 0,
+      "partial_stop": 0,
+      "covered": 241
     }
   },
   "tradersView": {
-    "withOpenPositions": 1552,
-    "withAtLeastOneLiquidatableUnprotected": 1344,
-    "smallBooks_upTo5Positions": 1484,
-    "smallBooksWithLiquidatableUnprotected": 1281,
-    "anyStopAtAll": 148
+    "withOpenPositions": 1533,
+    "withAtLeastOneLiquidatableUnprotected": 1315,
+    "smallBooks_upTo5Positions": 1465,
+    "smallBooksWithLiquidatableUnprotected": 1253,
+    "anyStopAtAll": 144
+  },
+  "nearLiquidation": {
+    "excludedFxSymbols": [
+      "USDJPY",
+      "EURUSD",
+      "GBPUSD"
+    ],
+    "fxPositionsWithin10pct": 32,
+    "within5pct": {
+      "positions": 150,
+      "wallets": 133,
+      "notionalUsd": 2888995,
+      "medianPositionUsd": 170
+    },
+    "within10pct": {
+      "positions": 346,
+      "wallets": 286,
+      "notionalUsd": 17155028,
+      "medianPositionUsd": 178
+    },
+    "within20pct": {
+      "positions": 712,
+      "wallets": 562,
+      "notionalUsd": 19271922,
+      "medianPositionUsd": 159
+    },
+    "smallBooks_within10pct": {
+      "positions": 310,
+      "wallets": 273,
+      "notionalUsd": 17135305,
+      "medianPositionUsd": 235
+    },
+    "smallBooks_within20pct": {
+      "positions": 626,
+      "wallets": 541,
+      "notionalUsd": 19110299,
+      "medianPositionUsd": 196
+    }
   },
   "bySymbolTop": [
     {
       "symbol": "SOL",
-      "positions": 522,
-      "unprotected": 493
+      "positions": 513,
+      "unprotected": 485
     },
     {
       "symbol": "BTC",
-      "positions": 378,
-      "unprotected": 345
+      "positions": 376,
+      "unprotected": 338
     },
     {
       "symbol": "ETH",
-      "positions": 119,
+      "positions": 120,
       "unprotected": 110
     },
     {
       "symbol": "HYPE",
-      "positions": 111,
+      "positions": 110,
       "unprotected": 105
     },
     {
       "symbol": "NVDA",
       "positions": 108,
-      "unprotected": 101
+      "unprotected": 99
     },
     {
       "symbol": "ANT",
-      "positions": 82,
-      "unprotected": 72
+      "positions": 84,
+      "unprotected": 74
     },
     {
       "symbol": "ZEC",
-      "positions": 70,
-      "unprotected": 65
+      "positions": 71,
+      "unprotected": 67
     },
     {
       "symbol": "SPCX",
       "positions": 61,
-      "unprotected": 59
-    },
-    {
-      "symbol": "GOLD",
-      "positions": 48,
-      "unprotected": 47
+      "unprotected": 58
     },
     {
       "symbol": "GOOGL",
       "positions": 48,
-      "unprotected": 47
+      "unprotected": 45
+    },
+    {
+      "symbol": "GOLD",
+      "positions": 47,
+      "unprotected": 46
     },
     {
       "symbol": "JUP",
-      "positions": 48,
-      "unprotected": 42
+      "positions": 46,
+      "unprotected": 41
     },
     {
       "symbol": "PUMP",
       "positions": 41,
-      "unprotected": 41
+      "unprotected": 40
     },
     {
       "symbol": "TSLA",
       "positions": 40,
-      "unprotected": 35
+      "unprotected": 34
     },
     {
       "symbol": "NEAR",
-      "positions": 37,
-      "unprotected": 36
+      "positions": 38,
+      "unprotected": 37
     },
     {
       "symbol": "MON",
       "positions": 33,
-      "unprotected": 29
+      "unprotected": 28
     }
   ]
 }

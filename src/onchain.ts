@@ -50,19 +50,25 @@ async function accountsOf(kind: string): Promise<Acc[]> {
 }
 
 async function main() {
-  const at = new Date().toISOString();
+  const at = process.env.CACHE === "1" ? "from cached RPC responses, see data/" : new Date().toISOString();
   const traders = await accountsOf("trader");
-  const open = new Map<string, number>(); // "traderAccount:assetId" -> position sequence number
+  // "traderAccount:assetId" -> open position (sequence number and side)
+  const open = new Map<string, { seq: number; long: boolean }>();
   for (const a of traders) {
     const t = decodeTrader(Buffer.from(a.account.data[0], "base64"));
     for (const e of t.positions?.entries ?? []) {
       if (String(e.value.baseLotPosition) === "0") continue;
-      open.set(`${a.pubkey}:${Number(e.key) & 0xffff}`, Number(e.value.positionSequenceNumber));
+      open.set(`${a.pubkey}:${Number(e.key) & 0xffff}`, {
+        seq: Number(e.value.positionSequenceNumber),
+        long: BigInt(e.value.baseLotPosition) > 0n,
+      });
     }
   }
 
   const stopAccounts = await accountsOf("stop_losses");
   let liveStops = 0;
+  let liveStopLosses = 0; // closes on an adverse move: LessThan (1) for a long, GreaterThan (0) for a short
+  const positionsWithLiveStopLoss = new Set<string>();
   let staleStops = 0; // active flag, but the position it was set for is gone
   let deadAccounts = 0;
   let deadLamports = 0;
@@ -70,12 +76,16 @@ async function main() {
   for (const a of stopAccounts) {
     const s = decodeStopLosses(Buffer.from(a.account.data[0], "base64"));
     const key = `${s.traderKey}:${Number(s.assetId)}`;
-    const seq = open.get(key);
+    const pos = open.get(key);
     let live = 0;
     for (const x of s.stopLosses.filter((x: { isActive: boolean }) => x.isActive)) {
-      if (seq !== undefined && Number(x.positionSequenceNumber) === seq) {
+      if (pos !== undefined && Number(x.positionSequenceNumber) === pos.seq) {
         live++;
         protectedPositions.add(key);
+        if (Number(x.executionDirection) === (pos.long ? 1 : 0)) {
+          liveStopLosses++;
+          positionsWithLiveStopLoss.add(key);
+        }
       } else staleStops++;
     }
     liveStops += live;
@@ -89,10 +99,12 @@ async function main() {
     scannedAt: at,
     traderAccounts: traders.length,
     openPositions: open.size,
-    positionsWithLiveLegacyStop: protectedPositions.size,
+    positionsWithLiveLegacyTrigger: protectedPositions.size, // stop loss or take profit
+    positionsWithLiveLegacyStopLoss: positionsWithLiveStopLoss.size,
+    liveLegacyStopLosses: liveStopLosses,
     legacyStopAccounts: stopAccounts.length,
-    liveLegacyStops: liveStops,
-    staleActiveStops: staleStops,
+    liveLegacyTriggers: liveStops,
+    staleActiveTriggers: staleStops, // position closed or changed since; the program rejects these (StopLossPositionSequenceInvalidated)
     stopAccountsWithNoLiveStop: deadAccounts,
     rentHeldByThoseAccountsSol: +(deadLamports / 1e9).toFixed(3),
     note: "TP/SL v2 conditionals live in separate ConditionalOrder accounts and are counted by scan.ts through the trader state API.",

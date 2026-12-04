@@ -1,11 +1,13 @@
 {
-  "scannedAt": "2026-12-04T08:33:44.536Z",
+  "scannedAt": "from cached RPC responses, see data/",
   "traderAccounts": 74257,
   "openPositions": 3430,
-  "positionsWithLiveLegacyStop": 63,
+  "positionsWithLiveLegacyTrigger": 63,
+  "positionsWithLiveLegacyStopLoss": 33,
+  "liveLegacyStopLosses": 33,
   "legacyStopAccounts": 9399,
-  "liveLegacyStops": 72,
-  "staleActiveStops": 10693,
+  "liveLegacyTriggers": 72,
+  "staleActiveTriggers": 10693,
   "stopAccountsWithNoLiveStop": 9336,
   "rentHeldByThoseAccountsSol": 27.194,
   "note": "TP/SL v2 conditionals live in separate ConditionalOrder accounts and are counted by scan.ts through the trader state API."

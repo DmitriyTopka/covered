@@ -46,7 +46,9 @@ export interface Diagnosis {
   sizeLots: number;
   notionalUsd: number;
   entryUsd: number;
+  markUsd: number | null; // current mark, from position value and size
   liquidationUsd: number | null; // null when the position cannot be liquidated (fully collateralized)
+  distanceToLiquidationPct: number | null; // how far the mark can move against you before liquidation
   stopUsd: number | null; // the stop that would fire first
   stopCoverPct: number; // share of the position the best stop closes, 0..100
   verdict: Verdict;
@@ -59,7 +61,8 @@ const trig = (s: StopEntry): Trigger | null => {
   return null;
 };
 
-export function diagnose(p: PositionIn, m: MarginIn | undefined): Diagnosis {
+// baseLotsDecimals comes from the market config (getMarkets), e.g. 2 for SOL.
+export function diagnose(p: PositionIn, m: MarginIn | undefined, baseLotsDecimals?: number): Diagnosis {
   const lots = Number(p.basePositionLots);
   const side: "long" | "short" = lots > 0 ? "long" : "short";
   const sizeLots = Math.abs(lots);
@@ -69,6 +72,12 @@ export function diagnose(p: PositionIn, m: MarginIn | undefined): Diagnosis {
   const liqRaw = m?.liquidationPrice ? Number(m.liquidationPrice.ui) : NaN;
   const liquidationUsd = Number.isFinite(liqRaw) && liqRaw > 0 ? liqRaw : null;
   const notionalUsd = Math.abs(Number(m?.positionValue?.ui ?? 0));
+  const baseUnits = baseLotsDecimals === undefined ? 0 : sizeLots / 10 ** baseLotsDecimals;
+  const markUsd = baseUnits > 0 && notionalUsd > 0 ? notionalUsd / baseUnits : null;
+  const distanceToLiquidationPct =
+    markUsd !== null && liquidationUsd !== null
+      ? ((side === "long" ? markUsd - liquidationUsd : liquidationUsd - markUsd) / markUsd) * 100
+      : null;
 
   const stops = [...(p.stopLossTriggers ?? []), ...(p.conditionalStopLossTriggers ?? [])]
     .filter((s) => !s.status || s.status === "active")
@@ -76,15 +85,18 @@ export function diagnose(p: PositionIn, m: MarginIn | undefined): Diagnosis {
     .filter((t): t is Trigger => t !== null)
     .map((t) => {
       const priceUsd = Number(t.triggerPriceTicks) * usdPerTick;
+      // Size 0 without a percent means "the whole position" (legacy stops store
+      // tradeSize = 0 on chain), so it covers 100%.
+      const maxLots = Number(t.maxSizeLots ?? 0);
       const cover = t.usePercent
         ? Math.min(100, Number(t.percent ?? 0))
-        : sizeLots > 0
-          ? Math.min(100, (Number(t.maxSizeLots ?? 0) / sizeLots) * 100)
-          : 0;
+        : maxLots === 0 || sizeLots === 0
+          ? 100
+          : Math.min(100, (maxLots / sizeLots) * 100);
       return { priceUsd, cover };
     });
 
-  const base = { symbol: p.symbol, side, sizeLots, notionalUsd, entryUsd, liquidationUsd };
+  const base = { symbol: p.symbol, side, sizeLots, notionalUsd, entryUsd, markUsd, liquidationUsd, distanceToLiquidationPct };
 
   if (stops.length === 0) {
     return { ...base, stopUsd: null, stopCoverPct: 0, verdict: "no_stop", reason: "No stop loss on this position." };

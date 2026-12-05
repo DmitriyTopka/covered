@@ -76,3 +76,7 @@ The scan reads the chain with `getProgramAccounts`. It uses the public mainnet R
 TypeScript, React, Vite, `@ellipsis-labs/rise` (Phoenix SDK, for the instruction decoder), `@solana/kit`, `@wallet-standard/app`.
 
 The code was written with Claude Code (an AI coding assistant), directed and reviewed by the author. Every number above comes from the scan in this repository, not from the AI.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

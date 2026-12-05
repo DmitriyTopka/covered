@@ -4,6 +4,8 @@ Most Phoenix perp traders have no stop-loss. On Dec 4, 2026, 286 of them were wi
 
 Phoenix already has a native stop-loss that closes a position before liquidation. Covered checks a wallet's positions, shows how far each one is from liquidation and whether a stop would fire in time, and prepares Phoenix's own stop for the trader to approve in Solflare.
 
+**Live on Solana mainnet:** https://dmitriytopka.github.io/covered/
+
 Covered holds no funds and has no backend. Everything runs in the browser against Phoenix's public API and Solana mainnet.
 
 ## What the scan found

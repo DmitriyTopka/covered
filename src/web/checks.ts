@@ -1,7 +1,13 @@
 // What the page checks before anything reaches the wallet. Kept apart from
 // fix.ts so the checks run in a plain Node test (test/checks.test.ts) with no
 // browser, RPC or wallet.
-import { Direction, Side, StopLossOrderKind, getPlacePositionConditionalOrderDecoder } from "@ellipsis-labs/rise";
+import {
+  Direction,
+  Side,
+  StopLossOrderKind,
+  decodeOrderbookHeader,
+  getPlacePositionConditionalOrderDecoder,
+} from "@ellipsis-labs/rise";
 import type { Located, MarketInfo } from "./api";
 
 // Phoenix fills a triggered stop as an immediate-or-cancel order. Its own app
@@ -79,4 +85,42 @@ export function checkStopContent(ixs: ApiIx[], data: Uint8Array[], owner: string
   if (k.length !== 13 || k[0] !== PHOENIX || k[3] !== owner || k[8] !== market.marketPubkey || k[10] !== owner)
     refuse("accounts");
   for (const ix of ixs) if (ix.keys.some((x) => x.isSigner && x.pubkey !== owner)) refuse("signer");
+}
+
+// The price scale comes from Solana, not from the API. Phoenix keeps the tick
+// size and lot decimals in the header of each market account; the first 5,504
+// bytes hold the header, so the page asks the RPC for 8 KB, not the whole
+// 1.2 MB orderbook. The account must belong to the Phoenix program and describe
+// the same asset and symbol as the position. One quote lot is 10^-6 USDC, so a
+// tick is tickSize * 10^baseLotsDecimals / 10^6 dollars per unit.
+export const MARKET_HEADER_BYTES = 8192;
+
+export interface MarketScale {
+  usdPerTick: number;
+  decimals: number;
+}
+
+export function marketScaleFromChain(
+  owner: string,
+  header: Uint8Array,
+  expect: { assetId: number; symbol: string; apiUsdPerTick: number },
+): MarketScale {
+  const refuse = (why: string): never => {
+    throw new Error(`Phoenix's market account on Solana did not match the API (${why}), so the page refused the stop. Nothing was signed.`);
+  };
+  if (owner !== PHOENIX) refuse("owner");
+  let h: ReturnType<typeof decodeOrderbookHeader>;
+  try {
+    h = decodeOrderbookHeader(header);
+  } catch {
+    return refuse("unreadable market");
+  }
+  if (h.assetId !== expect.assetId) refuse("market");
+  if (String(h.assetSymbol) !== expect.symbol) refuse("symbol");
+  const usdPerTick = (Number(h.tickSizeInQuoteLotsPerBaseLot) * 10 ** h.baseLotsDecimals) / 1e6;
+  if (!(usdPerTick > 0)) refuse("tick size");
+  // The position's own prices come from the API in ticks and dollars. If their
+  // ratio disagrees with the chain, the API is wrong about this market.
+  if (!(expect.apiUsdPerTick > 0) || Math.abs(expect.apiUsdPerTick - usdPerTick) / usdPerTick > 0.01) refuse("price scale");
+  return { usdPerTick, decimals: h.baseLotsDecimals };
 }

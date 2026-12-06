@@ -17,7 +17,15 @@ import {
   blockhash as blockhashOf,
 } from "@solana/kit";
 import { marketDecimals, type Located } from "./api";
-import { MAX_SPEND_LAMPORTS, SLIPPAGE, bytes, checkInstructions, checkStopContent, type ApiIx } from "./checks";
+import {
+  MARKET_HEADER_BYTES,
+  MAX_SPEND_LAMPORTS,
+  SLIPPAGE,
+  checkInstructions,
+  checkStopContent,
+  marketScaleFromChain,
+  type ApiIx,
+} from "./checks";
 
 const API = "https://perp-api.phoenix.trade";
 // The default mainnet endpoint refuses browser requests (403); PublicNode accepts them.
@@ -76,7 +84,21 @@ export async function prepareStop(owner: string, d: Located, trigger: number): P
   const data = checkInstructions(ixs);
   const market = (await marketDecimals()).get(d.symbol);
   if (!market) throw new Error("Phoenix does not list this market right now. Nothing was signed.");
-  checkStopContent(ixs, data, owner, d, market, trigger);
+  // Read the price scale from the market account on Solana and check the stop
+  // against it, so a wrong scale from the API cannot move the trigger price.
+  const acc = await rpc
+    .getAccountInfo(address(market.marketPubkey), {
+      encoding: "base64",
+      dataSlice: { offset: 0, length: MARKET_HEADER_BYTES },
+    })
+    .send();
+  if (!acc.value) throw new Error("Phoenix's market account was not found on Solana, so the page refused the stop. Nothing was signed.");
+  const scale = marketScaleFromChain(
+    acc.value.owner,
+    Uint8Array.from(atob(acc.value.data[0]), (c) => c.charCodeAt(0)),
+    { assetId: market.assetId, symbol: d.symbol, apiUsdPerTick: d.usdPerTick },
+  );
+  checkStopContent(ixs, data, owner, { ...d, usdPerTick: scale.usdPerTick }, { ...market, decimals: scale.decimals }, trigger);
 
   const { value: blockhash } = await rpc.getLatestBlockhash().send();
   const message = pipe(

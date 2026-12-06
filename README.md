@@ -48,7 +48,8 @@ The fix appears on a position with no stop that is between 2% and 50% from liqui
    - only the Phoenix program;
    - only the create-account and place-stop instructions;
    - the decoded stop matches what the trader was shown: market, closing side, direction, 100% size, trigger price within 1%, slippage at most 10% (with half a percent for rounding), IOC;
-   - the program, payer, market and trader wallet accounts sit in their expected positions, and no signer or payer other than the trader.
+   - the program, payer, market and trader wallet accounts sit in their expected positions, and no signer or payer other than the trader;
+   - the price scale comes from Solana, not from the API: the page reads the header of Phoenix's market account (8 KB of it), checks that the Phoenix program owns it and that it describes the same asset and symbol, and takes the tick size and lot decimals from there. If the API's own scale for the position differs by more than 1%, the stop is refused.
 4. It runs `simulateTransaction` on mainnet and refuses anything that fails or would cost more than 0.01 SOL. The first stop on an account opens Phoenix's conditional order account, about 0.0057 SOL once. After that a stop costs only the network fee.
 5. Solflare (through the Wallet Standard) asks the trader to approve. The page then watches the signature and keeps the result and a Solscan link on the card.
 
@@ -57,7 +58,8 @@ It also refuses a trigger on the wrong side of the price. Phoenix accepts such a
 ## What is proven and what is not
 
 - **Proven on mainnet.** The stop instructions for real positions (a long on an isolated subaccount and a short on cross margin) pass `simulateTransaction` with no error. This includes creating the conditional order account. Run `npx tsx src/simulateStop.ts <row>` against a scan to repeat it.
-- **Proven in the browser.** The whole flow up to the wallet works, using a stand-in wallet. It covers cancel, send, "dropped", and the result staying on screen. Tampered API answers are refused: wrong price, side, size, order type, signer, or account order. `npm test` feeds the same checks three honest stops and 14 tampered ones, and GitHub runs it before every deploy ([test/checks.test.ts](test/checks.test.ts)).
+- **Proven in the browser.** The whole flow up to the wallet works, using a stand-in wallet. It covers cancel, send, "dropped", and the result staying on screen. Tampered API answers are refused: wrong price, side, size, order type, signer, or account order. `npm test` runs 23 tests: the same checks get three honest stops and 14 tampered ones, and the price scale check gets a real SOL market account read from mainnet plus five ways to break it. GitHub runs them on every push, before the GitHub Pages deploy ([test/checks.test.ts](test/checks.test.ts)).
+- **Checked on live markets.** On Dec 6 the price scale read from Solana matched Phoenix's API on all 115 markets, and on 138 real open positions across 112 markets, with no mismatch. The full flow (Phoenix builds the stop, the page checks it and reads the scale on chain, mainnet simulation passes) ran on a real GOLD long from the scan, without signing.
 - **Proven live.** On Dec 6 we placed a real stop on a 0.5 SOL long through covered.dmytrotopka.com and approved it in Solflare. We did it twice, and Phoenix showed the stop right away each time:
   - SL $54.01, [transaction on Solscan](https://solscan.io/tx/5AQo5WhGoYEQcMVoyQXrJxSodK6V6dtbFGKQSSLiBf7kEKPJAx8Apvq1X6QbSkCKKVT1ySD1g92p9uT6uqRUfCSm);
   - SL $53.89, the run recorded in the [pitch video](https://youtu.be/HvRUPDCiODU), [transaction on Solscan](https://solscan.io/tx/5H4V9yGopzbXHCFyhiBE7tLQtsormWceReknpyRWPaS9UH11pHtrTgYcranxyjxu4URaujYej7JYxjXL9Nfvt8Mw).
@@ -67,7 +69,7 @@ It also refuses a trigger on the wrong side of the price. Phoenix accepts such a
 
 ## Known limitations
 
-- Market data and the price per tick come from Phoenix's API, the same source that builds the instructions. A compromised API could still mislead on price scale. Reading market accounts on-chain would close this.
+- The stop is checked against Phoenix's market account on Solana, but the mark and liquidation prices on the card come from Phoenix's API. A wrong API answer could still show wrong prices and so suggest a stop in the wrong place. What the chain check rules out is a stop that lands at a different price from the one on screen.
 - A triggered stop is an IOC order. In a fast market it can fill partly, or not at all within its 10% limit. If the price gaps more than 10% past the trigger in one move, the stop fires, finds nothing to fill within that limit, and the position stays open, so it can still be liquidated. So the page says "if it fills near there", not "caps your loss".
 - The headline numbers are a snapshot from the scan date. Positions on the page are live.
 - No fix button for partial stops or stops that sit too close to liquidation. Those cards explain the risk only.

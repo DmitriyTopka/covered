@@ -1,6 +1,7 @@
 // The page refuses a tampered answer from Phoenix's API before the wallet sees
 // it. This test feeds it one honest stop and then the same stop with one thing
-// changed at a time, and expects every changed one to be refused.
+// changed at a time, and expects every changed one to be refused. The last
+// tests check the price scale read from Phoenix's market account on Solana.
 // Run: npm test (no network, no wallet).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +12,8 @@ import {
   getPlacePositionConditionalOrderEncoder,
 } from "@ellipsis-labs/rise";
 import type { Located, MarketInfo } from "../src/web/api";
-import { CREATE_ACCOUNT, PHOENIX, checkInstructions, checkStopContent, type ApiIx } from "../src/web/checks";
+import { readFileSync } from "node:fs";
+import { CREATE_ACCOUNT, PHOENIX, checkInstructions, checkStopContent, marketScaleFromChain, type ApiIx } from "../src/web/checks";
 
 // Made-up keys of the right shape. No real trader is used here.
 const OWNER = "11111111111111111111111111111112";
@@ -173,4 +175,34 @@ test("refuses bytes that are not a stop", () => {
   const ix = placeIx(longStop());
   ix.data = (ix.data as number[]).slice(0, 12);
   refused([ix], /\(unreadable instruction\)/);
+});
+
+// The first 8 KB of Phoenix's SOL market account (71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2),
+// read from mainnet on Dec 6, 2026. Public market data, no trader in it.
+const solHeader = Uint8Array.from(Buffer.from(readFileSync(new URL("./fixtures/sol-market-header.b64", import.meta.url), "utf8").trim(), "base64"));
+const sol = { assetId: 0, symbol: "SOL", apiUsdPerTick: 0.01 };
+
+test("reads SOL's price scale from the market account on Solana", () => {
+  assert.deepEqual(marketScaleFromChain(PHOENIX, solHeader, sol), { usdPerTick: 0.01, decimals: 2 });
+});
+
+test("refuses a market account that the Phoenix program does not own", () => {
+  assert.throws(() => marketScaleFromChain(OTHER, solHeader, sol), /\(owner\)/);
+});
+
+test("refuses a market account for another asset", () => {
+  assert.throws(() => marketScaleFromChain(PHOENIX, solHeader, { ...sol, assetId: 3 }), /\(market\)/);
+});
+
+test("refuses a market account with another symbol", () => {
+  assert.throws(() => marketScaleFromChain(PHOENIX, solHeader, { ...sol, symbol: "BTC" }), /\(symbol\)/);
+});
+
+test("refuses an API price scale that disagrees with the chain", () => {
+  // Ten times off: the trigger on screen would be ten times away from the real one.
+  assert.throws(() => marketScaleFromChain(PHOENIX, solHeader, { ...sol, apiUsdPerTick: 0.1 }), /\(price scale\)/);
+});
+
+test("refuses a cut-off market account", () => {
+  assert.throws(() => marketScaleFromChain(PHOENIX, solHeader.subarray(0, 1000), sol), /\(unreadable market\)/);
 });

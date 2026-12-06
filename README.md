@@ -49,14 +49,14 @@ It also refuses a trigger on the wrong side of the price. Phoenix accepts such a
 ## What is proven and what is not
 
 - **Proven on mainnet.** The stop instructions for real positions (a long on an isolated subaccount and a short on cross margin) pass `simulateTransaction` with no error. This includes creating the conditional order account. Run `npx tsx src/simulateStop.ts <row>` against a scan to repeat it.
-- **Proven in the browser.** The whole flow up to the wallet works, using a stand-in wallet. It covers cancel, send, "dropped", and the result staying on screen. Tampered API answers are refused: wrong price, side, size, order type, signer, or account order.
+- **Proven in the browser.** The whole flow up to the wallet works, using a stand-in wallet. It covers cancel, send, "dropped", and the result staying on screen. Tampered API answers are refused: wrong price, side, size, order type, signer, or account order. `npm test` feeds the same checks three honest stops and 14 tampered ones, and GitHub runs it before every deploy ([test/checks.test.ts](test/checks.test.ts)).
 - **Not proven.** Signing: the approval was built and tested by dry run, but no real stop was signed live with Solflare for this submission.
 - **Not proven.** Mobile: the Solflare app's in-app browser was not tested.
 
 ## Known limitations
 
 - Market data and the price per tick come from Phoenix's API, the same source that builds the instructions. A compromised API could still mislead on price scale. Reading market accounts on-chain would close this.
-- A triggered stop is an IOC order. In a fast market it can fill partly, or not at all within its 10% limit. So the page says "if it fills near there", not "caps your loss".
+- A triggered stop is an IOC order. In a fast market it can fill partly, or not at all within its 10% limit. If the price gaps more than 10% past the trigger in one move, the stop fires, finds nothing to fill within that limit, and the position stays open, so it can still be liquidated. So the page says "if it fills near there", not "caps your loss".
 - The headline numbers are a snapshot from the scan date. Positions on the page are live.
 - No fix button for partial stops or stops that sit too close to liquidation. Those cards explain the risk only.
 - The browser uses PublicNode's RPC, because the default mainnet endpoint refuses browser requests.

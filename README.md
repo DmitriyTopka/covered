@@ -4,7 +4,13 @@ Most Phoenix perp traders have no stop-loss. On Dec 4, 2026, 286 of them were wi
 
 Phoenix already has a native stop-loss that closes a position before liquidation. Covered checks a wallet's positions, shows how far each one is from liquidation and whether a stop would fire in time, and prepares Phoenix's own stop for the trader to approve in Solflare.
 
-**Live on Solana mainnet:** https://covered.dmytrotopka.com
+**For judges, in 2 minutes**
+
+- Live on Solana mainnet: https://covered.dmytrotopka.com
+- Pitch video (93 s, a real stop placed and approved in Solflare): https://youtu.be/Aa767aIL_1g
+- The stop from the video on Solscan: [5H4V9y…Nfvt8Mw](https://solscan.io/tx/5H4V9yGopzbXHCFyhiBE7tLQtsormWceReknpyRWPaS9UH11pHtrTgYcranxyjxu4URaujYej7JYxjXL9Nfvt8Mw)
+- Built during the hackathon: first commit Dec 4, 2026, the network scan the same day.
+- No Phoenix position? Open the live page and press "SOL long" or "BTC short" to check a real position from the scan. Checking is read-only.
 
 The same build is also at https://dmitriytopka.github.io/covered/, but Solflare's scam filter currently blocks signing on that github.io address (we asked Solflare to review it on Dec 6). Please use the link above.
 
@@ -52,7 +58,11 @@ It also refuses a trigger on the wrong side of the price. Phoenix accepts such a
 
 - **Proven on mainnet.** The stop instructions for real positions (a long on an isolated subaccount and a short on cross margin) pass `simulateTransaction` with no error. This includes creating the conditional order account. Run `npx tsx src/simulateStop.ts <row>` against a scan to repeat it.
 - **Proven in the browser.** The whole flow up to the wallet works, using a stand-in wallet. It covers cancel, send, "dropped", and the result staying on screen. Tampered API answers are refused: wrong price, side, size, order type, signer, or account order. `npm test` feeds the same checks three honest stops and 14 tampered ones, and GitHub runs it before every deploy ([test/checks.test.ts](test/checks.test.ts)).
-- **Proven live.** On Dec 6 a real stop was signed in Solflare on covered.dmytrotopka.com for a 0.5 SOL long. Phoenix showed it right away as SL $54.01 ([transaction on Solscan](https://solscan.io/tx/5AQo5WhGoYEQcMVoyQXrJxSodK6V6dtbFGKQSSLiBf7kEKPJAx8Apvq1X6QbSkCKKVT1ySD1g92p9uT6uqRUfCSm)). We then closed the position in Phoenix, and the stop went away with it.
+- **Proven live.** On Dec 6 we placed a real stop on a 0.5 SOL long through covered.dmytrotopka.com and approved it in Solflare. We did it twice, and Phoenix showed the stop right away each time:
+  - SL $54.01, [transaction on Solscan](https://solscan.io/tx/5AQo5WhGoYEQcMVoyQXrJxSodK6V6dtbFGKQSSLiBf7kEKPJAx8Apvq1X6QbSkCKKVT1ySD1g92p9uT6uqRUfCSm);
+  - SL $53.89, the run recorded in the [pitch video](https://youtu.be/Aa767aIL_1g), [transaction on Solscan](https://solscan.io/tx/5H4V9yGopzbXHCFyhiBE7tLQtsormWceReknpyRWPaS9UH11pHtrTgYcranxyjxu4URaujYej7JYxjXL9Nfvt8Mw).
+
+  Both times we then closed the position in Phoenix, and the stop went away with it.
 - **Not proven.** Mobile: the Solflare app's in-app browser was not tested.
 
 ## Known limitations

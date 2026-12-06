@@ -8,6 +8,7 @@ Phoenix already has a native stop-loss that closes a position before liquidation
 
 - Live on Solana mainnet: https://covered.dmytrotopka.com
 - Pitch video (2:27, narrated by the builder, a real stop placed and approved in Solflare): https://youtu.be/HvRUPDCiODU
+- Technical video (3:26, narrated by the builder, a walk through the code at commit d931b66): https://youtu.be/661AOTQnk7s
 - The stop from the video on Solscan: [5H4V9y…Nfvt8Mw](https://solscan.io/tx/5H4V9yGopzbXHCFyhiBE7tLQtsormWceReknpyRWPaS9UH11pHtrTgYcranxyjxu4URaujYej7JYxjXL9Nfvt8Mw)
 - Built during the hackathon: first commit Dec 4, 2026, the network scan the same day.
 - No Phoenix position? Open the live page and press "SOL long" or "BTC short" to check a real position from the scan. Checking is read-only.

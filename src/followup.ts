@@ -28,13 +28,18 @@ for (const a of cache.result) {
 const client = createPhoenixClient({ apiUrl: "https://perp-api.phoenix.trade" });
 const markets = (await client.api.markets().getMarkets()) as any[];
 const fx = new Set(markets.filter((x) => !x.metadata?.assetClass).map((x) => x.symbol));
-const rows = saved.rows.filter((r: any) => !spline.has(r.authority) && r.verdict !== "covered" && r.distanceToLiquidationPct !== null && !fx.has(r.symbol) && r.distanceToLiquidationPct <= 10);
+// GROUP=stop runs the same check on the control group: positions that did have a stop-loss
+// covering them, at the same distance from liquidation.
+const STOP = process.env.GROUP === "stop";
+const RAW = STOP ? "data/followup-stop-raw.json" : "data/followup-raw.json";
+const OUT = STOP ? "public/followup-stop.json" : "public/followup.json";
+const rows = saved.rows.filter((r: any) => !spline.has(r.authority) && (STOP ? r.verdict === "covered" : r.verdict !== "covered") && r.distanceToLiquidationPct !== null && !fx.has(r.symbol) && r.distanceToLiquidationPct <= 10);
 const wallets = [...new Set(rows.map((r: any) => r.authority))] as string[];
 console.log("positions", rows.length, "wallets", wallets.length, "no_stop", rows.filter((r: any) => r.verdict === "no_stop").length);
 let out: any[] = [];
 let measuredAt = new Date().toISOString();
 if (process.env.FROM) {
-  const raw = JSON.parse(readFileSync("data/followup-raw.json", "utf8"));
+  const raw = JSON.parse(readFileSync(RAW, "utf8"));
   out = raw.out;
   measuredAt = raw.at;
 } else {
@@ -76,7 +81,7 @@ async function worker() {
         const stops = p ? [...(p.stopLossTriggers ?? []), ...(p.conditionalStopLossTriggers ?? [])].length : 0;
         out.push({ w: w.slice(0, 4), symbol: r.symbol, side: r.side, dist: r.distanceToLiquidationPct, verdict: r.verdict, fills: f.length,
           liq: liq.length, liqFills: liqFills.length, liqUsd: liq.map((x) => x.price), openNow: !!p, sizeThen: r.sizeLots, sizeNow: p ? Number(p.basePositionLots) : 0,
-          stops });
+          stops, types: [...new Set(f.map((x: any) => x.tradeType))] });
       }
     } catch (e) {
       for (const r of mine) out.push({ w: w.slice(0, 4), symbol: r.symbol, error: String(e).slice(0, 120) });
@@ -85,7 +90,7 @@ async function worker() {
   }
 }
 await Promise.all(Array.from({ length: 4 }, worker));
-writeFileSync("data/followup-raw.json", JSON.stringify({ scanAt: saved.network.scannedAt, at: measuredAt, out }, null, 1));
+writeFileSync(RAW, JSON.stringify({ scanAt: saved.network.scannedAt, at: measuredAt, out }, null, 1));
 console.log("done", out.length, "errors", out.filter((o) => o.error).length);
 }
 
@@ -122,5 +127,5 @@ const followup = {
   liquidatedNotionalAtScanUsd: Math.round(liquidated.reduce((s, x) => s + notional(x), 0)),
   note: "Liquidation means at least one liquidation event for that market and subaccount after the scan, fully or in part. Unknown: the API returned an error, or the position is gone with no fills after the scan.",
 };
-writeFileSync("public/followup.json", JSON.stringify(followup, null, 2));
+writeFileSync(OUT, JSON.stringify(followup, null, 2));
 console.log(JSON.stringify(followup, null, 2));

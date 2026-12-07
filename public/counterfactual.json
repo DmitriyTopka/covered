@@ -1,0 +1,54 @@
+{
+  "notLiquidated": {
+    "withSuggestion": 106,
+    "stopWouldHaveFired": 57,
+    "ofThemMarkLaterReachedLiquidationPrice": 39
+  },
+  "scanAt": "2026-12-04T09:07:19.108Z",
+  "candlesUntil": "2026-12-07T08:31:22.341Z",
+  "method": "1-minute mark-price candles from Phoenix, suggested stop from the page, liquidation price from the scan, no slippage, no fees.",
+  "all": {
+    "positions": 230,
+    "noSuggestion": 13,
+    "stopFirst": 213,
+    "gapFilledWorse": 2,
+    "gapPastLiquidation": 0,
+    "neverReached": 2,
+    "markReachedLiquidationPrice": 209,
+    "keptUsd": 33018,
+    "medianKeptUsd": 4.47
+  },
+  "crypto": {
+    "positions": 198,
+    "noSuggestion": 11,
+    "stopFirst": 184,
+    "gapFilledWorse": 2,
+    "gapPastLiquidation": 0,
+    "neverReached": 1,
+    "markReachedLiquidationPrice": 181,
+    "keptUsd": 32389,
+    "medianKeptUsd": 5.31
+  },
+  "stocksAndCommodities": {
+    "positions": 32,
+    "noSuggestion": 2,
+    "stopFirst": 29,
+    "gapFilledWorse": 0,
+    "gapPastLiquidation": 0,
+    "neverReached": 1,
+    "markReachedLiquidationPrice": 28,
+    "keptUsd": 629,
+    "medianKeptUsd": 2.49
+  },
+  "onlyLiquidationFills": {
+    "positions": 135,
+    "noSuggestion": 5,
+    "stopFirst": 127,
+    "gapFilledWorse": 2,
+    "gapPastLiquidation": 0,
+    "neverReached": 1,
+    "markReachedLiquidationPrice": 128,
+    "keptUsd": 6119,
+    "medianKeptUsd": 2.52
+  }
+}

@@ -2,7 +2,7 @@
 
 Most Phoenix perp traders have no stop-loss. On Dec 4, 2026, 286 of them were within 10% of liquidation with nothing in place to get them out first.
 
-Three days later, 209 of those 286 wallets had a position liquidated. Only 2 had set a stop.
+Three days later, 209 of those 286 wallets had a position liquidated. Only 2 had set a stop. Positions at the same distance that did have a stop were liquidated a third as often (21% against 67%), and the stop Covered suggests would have fired before liquidation in 215 of the 230 cases.
 
 Phoenix already has a native stop-loss that closes a position before liquidation. Covered checks a wallet's positions, shows how far each one is from liquidation and whether a stop would fire in time, and prepares Phoenix's own stop for the trader to approve in Solflare.
 
@@ -49,7 +49,26 @@ On Dec 7, 2026 at 08:31 UTC we checked the same 346 positions again: each wallet
 
 The liquidated positions were worth $1.16M at the time of the scan. We checked six of the liquidations (BTC, SOL, SKR, NVDA) against their Solana transactions: all finalized, each at almost exactly the liquidation price the scan had shown on Dec 4. The six we checked all happened within 14 hours of the scan.
 
-This does not show that a stop would have saved every one of them: a stop can fill only in part in a fast market. It shows how often the price reached these positions while they had no stop at all. The counts are in [public/followup.json](public/followup.json); `npm run followup` repeats the check (it needs the scan's local data).
+That on its own does not show a stop would have helped. These positions were already close to liquidation when we picked them. So we ran two more checks on the same data.
+
+**Positions that did have a stop.** The scan also found 35 positions within 10% of liquidation with a stop covering them (same filters, one could not be checked). Over the same three days 7 of 34 were liquidated, 21%. Without a stop it was 230 of 341, 67%. Count only positions where a liquidation was the only thing that happened on that market after the scan, and it is 1 of 34 (3%) against 135 of 341 (40%). The group with stops is small, and traders who set stops may trade differently in other ways too. Read it as a strong hint, not a controlled test.
+
+**The stop Covered suggests, replayed on real prices.** For each of the 230 liquidated positions we took the stop the page would have suggested (halfway to liquidation, at most 10% away) and walked Phoenix's 1-minute mark-price candles from the scan on. The window included a weekend.
+
+| The suggested stop on the 230 liquidated positions | |
+|---|---|
+| Price reached the stop before liquidation | 215 (2 of them through a gap, filled at the next open) |
+| Price gapped straight past liquidation | 0 |
+| No stop suggested, liquidation under 2% away | 13 |
+| Price never reached the stop | 2 |
+| Crypto | 186 of 198 reached the stop first |
+| Stocks and commodities | 29 of 32 reached the stop first |
+
+What a stop would have kept is the money left above the liquidation price minus the loss at the stop. Over the 215 that comes to about $33,000, and one ZEC position is $17,700 of it. The median position would have kept $4.47. Most of these traders are small: the liquidated positions were worth $1.16M at the scan, but the median one was $174 and five positions made up 75% of that sum. Fees, slippage and the stop's 10% fill limit are left out.
+
+The other side of the bill: 57 of the 106 positions that were not liquidated would also have hit the suggested stop. In 39 of them the price later went past the old liquidation price anyway, and the trader got out or added margin in time. The other 18 are trades a stop would have closed early.
+
+The counts are in [public/followup.json](public/followup.json), [public/followup-stop.json](public/followup-stop.json) and [public/counterfactual.json](public/counterfactual.json). `npm run followup`, `GROUP=stop npm run followup` and `npm run counterfactual` repeat the checks (they need the scan's local data).
 
 ## How a check works
 
@@ -103,6 +122,8 @@ npm install
 npx vite            # the page, on http://localhost:5173
 npm run scan        # the network scan, writes data/ and public/network.json
 npm run followup    # what happened next to the positions in the headline count, writes public/followup.json
+GROUP=stop npm run followup   # the same for positions that had a stop, writes public/followup-stop.json
+npm run counterfactual        # replays the suggested stop on 1-minute candles, writes public/counterfactual.json
 ```
 
 The scan reads the chain with `getProgramAccounts`. It uses the public mainnet RPC by default; set `RPC_URL` to your own endpoint if that one rate-limits you.

@@ -1,0 +1,19 @@
+{
+  "scanAt": "2026-12-04T09:07:19.108Z",
+  "measuredAt": "2026-12-07T08:31:22.341Z",
+  "positions": 346,
+  "wallets": 286,
+  "outcome": {
+    "liquidated": 230,
+    "liquidatedFully": 194,
+    "liquidatedPartly": 36,
+    "closedByTrader": 51,
+    "openNoStop": 45,
+    "stopAdded": 2,
+    "unknown": 18
+  },
+  "walletsWithALiquidation": 209,
+  "walletsThatAddedAStop": 2,
+  "liquidatedNotionalAtScanUsd": 1155297,
+  "note": "Liquidation means at least one liquidation event for that market and subaccount after the scan, fully or in part. Unknown: the API returned an error, or the position is gone with no fills after the scan."
+}

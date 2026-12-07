@@ -43,6 +43,13 @@ h1 {
   text-wrap: balance;
 }
 
+.aftermath {
+  font: 600 clamp(20px, 3vw, 26px) / 1.2 var(--display);
+  color: var(--liq);
+  max-width: 34ch;
+  margin: 0 0 16px;
+}
+
 .lede {
   color: var(--muted);
   max-width: 58ch;

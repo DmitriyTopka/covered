@@ -6,6 +6,7 @@
   "scripts": {
     "scan": "tsx src/scan.ts",
     "onchain": "tsx src/onchain.ts",
+    "followup": "tsx src/followup.ts",
     "test": "tsx --test test/checks.test.ts"
   },
   "keywords": [],

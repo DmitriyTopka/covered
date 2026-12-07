@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Diagnosis } from "../classify";
-import { diagnoseWallet, isAddress, loadNetwork, type Located, type Network } from "./api";
+import { diagnoseWallet, isAddress, loadFollowup, loadNetwork, type Followup, type Located, type Network } from "./api";
 import { confirm, prepareStop, type Landing, type PreparedStop } from "./fix";
 import { connectSolflare, signAndSend, type Connected } from "./wallet";
 
@@ -23,6 +23,7 @@ type State =
 
 export function App() {
   const [net, setNet] = useState<Network | null>(null);
+  const [after, setAfter] = useState<Followup | null>(null);
   const [address, setAddress] = useState("");
   const [state, setState] = useState<State>({ kind: "idle" });
   const [wallet, setWallet] = useState<Connected | null>(null);
@@ -42,6 +43,7 @@ export function App() {
 
   useEffect(() => {
     loadNetwork().then(setNet).catch(() => setNet(null));
+    loadFollowup().then(setAfter).catch(() => setAfter(null));
   }, []);
 
   async function check(e?: React.FormEvent, addr = address) {
@@ -110,6 +112,11 @@ export function App() {
             ? `On ${scanned.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}, ${near.wallets.toLocaleString("en-US")} Phoenix traders were within 10% of liquidation with no stop-loss set.`
             : "Is your Phoenix position one move from liquidation?"}
         </h1>
+        {after && near && after.wallets === near.wallets && (
+          <p className="aftermath">
+            Three days later, {after.walletsWithALiquidation} of those {after.wallets} wallets had a position liquidated. Only {after.walletsThatAddedAStop} set a stop.
+          </p>
+        )}
         <p className="lede">
           Phoenix has a native stop-loss that closes your trade before liquidation. Covered checks your positions, shows where to set
           it, and prepares it for you to approve in Solflare.
@@ -205,6 +212,15 @@ export function App() {
             trade at very high leverage and are left out of the 10% count. Median size of the {near?.positions} positions within 10%: $
             {near?.medianPositionUsd}.
           </p>
+          {after && (
+            <p>
+              On {new Date(after.measuredAt).toUTCString().replace(" GMT", " UTC")} we checked the same {after.positions} positions again, from
+              each wallet's fills, liquidation events and current stops in Phoenix's public API. {after.outcome.liquidated} were liquidated
+              ({after.outcome.liquidatedFully} in full, {after.outcome.liquidatedPartly} in part), {after.outcome.closedByTrader} were closed by the
+              trader, {after.outcome.openNoStop} are still open with no stop, {after.outcome.stopAdded} got a stop, and {after.outcome.unknown} we could
+              not tell. The liquidated positions were worth ${(after.liquidatedNotionalAtScanUsd / 1e6).toFixed(2)}M at the time of the scan.
+            </p>
+          )}
           <p>
             Covered never holds funds and never closes anything for you. The fix is Phoenix's own stop-loss, signed in your wallet.
           </p>

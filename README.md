@@ -2,6 +2,8 @@
 
 Most Phoenix perp traders have no stop-loss. On Dec 4, 2026, 286 of them were within 10% of liquidation with nothing in place to get them out first.
 
+Three days later, 209 of those 286 wallets had a position liquidated. Only 2 had set a stop.
+
 Phoenix already has a native stop-loss that closes a position before liquidation. Covered checks a wallet's positions, shows how far each one is from liquidation and whether a stop would fire in time, and prepares Phoenix's own stop for the trader to approve in Solflare.
 
 ![Covered on the live site: a real SOL long from the Dec 4 scan, 2.1% from liquidation with no stop, and the stop Covered would place](docs/screenshot.png)
@@ -32,6 +34,22 @@ On Dec 4, 2026 at 09:07 UTC we read every trader account of the Phoenix program 
 | Wallets within 10% of liquidation, no stop | 286 (346 positions, $17.2M combined, most of it in five positions over $1M; median $178) |
 
 Four spline market makers (124 positions) are left out, because they quote through splines and cannot place stops. FX pairs (USDJPY, GBPUSD, EURUSD) trade at very high leverage and are left out of the 10% count.
+
+### Three days later
+
+On Dec 7, 2026 at 08:31 UTC we checked the same 346 positions again: each wallet's fills and liquidation events after the scan, and its current positions and stops, all from Phoenix's public API.
+
+| What happened to the 346 positions | |
+|---|---|
+| Liquidated | 230 (194 in full, 36 in part), at 209 of the 286 wallets |
+| Closed by the trader | 51 |
+| Still open, still no stop | 45 |
+| Got a stop | 2 |
+| Could not tell | 18 (the API returned an error, or the position is gone with no fills after the scan) |
+
+The liquidated positions were worth $1.16M at the time of the scan. We checked six of the liquidations (BTC, SOL, SKR, NVDA) against their Solana transactions: all finalized, each at almost exactly the liquidation price the scan had shown on Dec 4. The six we checked all happened within 14 hours of the scan.
+
+This does not show that a stop would have saved every one of them: a stop can fill only in part in a fast market. It shows how often the price reached these positions while they had no stop at all. The counts are in [public/followup.json](public/followup.json); `npm run followup` repeats the check (it needs the scan's local data).
 
 ## How a check works
 
@@ -84,6 +102,7 @@ It also refuses a trigger on the wrong side of the price. Phoenix accepts such a
 npm install
 npx vite            # the page, on http://localhost:5173
 npm run scan        # the network scan, writes data/ and public/network.json
+npm run followup    # what happened next to the positions in the headline count, writes public/followup.json
 ```
 
 The scan reads the chain with `getProgramAccounts`. It uses the public mainnet RPC by default; set `RPC_URL` to your own endpoint if that one rate-limits you.

@@ -104,3 +104,16 @@ export interface Network {
 }
 
 export const loadNetwork = () => fetch("./network.json").then((r) => r.json() as Promise<Network>);
+
+export interface Followup {
+  scanAt: string;
+  measuredAt: string;
+  positions: number;
+  wallets: number;
+  outcome: { liquidated: number; liquidatedFully: number; liquidatedPartly: number; closedByTrader: number; openNoStop: number; stopAdded: number; unknown: number };
+  walletsWithALiquidation: number;
+  walletsThatAddedAStop: number;
+  liquidatedNotionalAtScanUsd: number;
+}
+
+export const loadFollowup = () => fetch("./followup.json").then((r) => r.json() as Promise<Followup>);

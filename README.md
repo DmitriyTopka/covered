@@ -4,12 +4,14 @@ Most Phoenix perp traders have no stop-loss. On Dec 4, 2026, 286 of them were wi
 
 Phoenix already has a native stop-loss that closes a position before liquidation. Covered checks a wallet's positions, shows how far each one is from liquidation and whether a stop would fire in time, and prepares Phoenix's own stop for the trader to approve in Solflare.
 
+![Covered on the live site: a real SOL long from the Dec 4 scan, 2.1% from liquidation with no stop, and the stop Covered would place](docs/screenshot.png)
+
 **For judges, in 2 minutes**
 
 - Live on Solana mainnet: https://covered.dmytrotopka.com
 - Pitch video (2:27, narrated by the builder, a real stop placed and approved in Solflare): https://youtu.be/HvRUPDCiODU
 - Technical video (3:26, narrated by the builder, a walk through the code at commit d931b66): https://youtu.be/661AOTQnk7s
-- The stop from the video on Solscan: [5H4V9y…Nfvt8Mw](https://solscan.io/tx/5H4V9yGopzbXHCFyhiBE7tLQtsormWceReknpyRWPaS9UH11pHtrTgYcranxyjxu4URaujYej7JYxjXL9Nfvt8Mw)
+- The stop from the pitch video on Solscan: [5H4V9y…Nfvt8Mw](https://solscan.io/tx/5H4V9yGopzbXHCFyhiBE7tLQtsormWceReknpyRWPaS9UH11pHtrTgYcranxyjxu4URaujYej7JYxjXL9Nfvt8Mw)
 - Built during the hackathon: first commit Dec 4, 2026, the network scan the same day.
 - No Phoenix position? Open the live page and press "SOL long" or "BTC short" to check a real position from the scan. Checking is read-only.
 

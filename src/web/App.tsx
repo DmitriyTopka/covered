@@ -110,15 +110,16 @@ export function App() {
         <h1>
           {near && scanned
             ? `On ${scanned.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}, ${near.wallets.toLocaleString("en-US")} Phoenix traders were within 10% of liquidation with no stop-loss set.`
-            : "Is your Phoenix position one move from liquidation?"}
+            : "On Dec 4, 286 Phoenix traders were within 10% of liquidation with no stop-loss set."}
         </h1>
         {after && near && after.wallets === near.wallets && (
           <p className="aftermath">
-            Three days later, {after.walletsWithALiquidation} of those {after.wallets} wallets had a position liquidated. Only {after.walletsThatAddedAStop} set a stop.
+            Three days later, {after.walletsWithALiquidation} of those {after.wallets} wallets had a position liquidated. Only {after.walletsThatAddedAStop} of them set a stop in that time.
           </p>
         )}
         <p className="lede">
-          Phoenix has a native stop-loss that closes your trade before liquidation. Covered checks your positions, shows where to set
+          Phoenix is a perpetual futures exchange on Solana. When the price moves far enough against a leveraged position, Phoenix
+          liquidates it and the trader loses what is left of the margin. Phoenix also has a native stop-loss that closes your trade before liquidation. Covered checks your positions, shows where to set
           it, and prepares it for you to approve in Solflare.
         </p>
       </header>
@@ -221,6 +222,14 @@ export function App() {
               not tell. The liquidated positions were worth ${(after.liquidatedNotionalAtScanUsd / 1e6).toFixed(2)}M at the time of the scan.
             </p>
           )}
+          {after && (
+            <p>
+              Positions at the same distance that did have a stop were liquidated far less often over the same days: 7 of 34, against 230 of
+              341 without one. Replayed on Phoenix's 1-minute prices, the stop this page suggests would have fired before liquidation in 215 of
+              the 230 cases. The full method is in the{" "}
+              <a href="https://github.com/DmitriyTopka/covered#three-days-later">README on GitHub</a>.
+            </p>
+          )}
           <p>
             Covered never holds funds and never closes anything for you. The fix is Phoenix's own stop-loss, signed in your wallet.
           </p>
@@ -272,7 +281,7 @@ function PositionCard({
       )}
       {placed !== null && <PlacedNote p={placed} onRetry={onRetry} />}
       {suggestion !== null && d.verdict === "no_stop" && owner === null && (
-        <LockedFix price={suggestion.price} note="This is someone else's position from the scan. Connect the wallet that holds a position to set its stop." />
+        <LockedFix price={suggestion.price} label="Only the owner can set this stop" note="This is someone else's position from the scan. Connect the wallet that holds a position to set its stop." />
       )}
       {stop === null && suggestion === null && dist !== null && dist < 2 && (
         <p className="advice">This is too close to liquidation for a stop to help much. Adding margin or cutting size buys room.</p>
@@ -320,7 +329,7 @@ function Fix({
   onSent: (sig: string, price: number, recentBlockhash: string) => void;
 }) {
   const [st, setSt] = useState<FixState>({ kind: "idle" });
-  if (!wallet) return <LockedFix price={price} note="Connect Solflare with this wallet to set this stop in one approval." />;
+  if (!wallet) return <LockedFix price={price} label="Connect Solflare to set a stop" note="Connect Solflare with this wallet to set this stop in one approval." />;
   if (wallet.account.address !== owner)
     return (
       <p className="fix-note">
@@ -398,11 +407,11 @@ function Fix({
 
 // The fix as it would look, shown where it cannot run yet, so a visitor
 // without a Phoenix position still sees what the button does.
-function LockedFix({ price, note }: { price: number; note: string }) {
+function LockedFix({ price, label, note }: { price: number; label: string; note: string }) {
   return (
     <div className="fix">
       <button type="button" disabled>
-        Set stop-loss at ${usd(price)}
+        {label} at ${usd(price)}
       </button>
       <p className="fix-note">
         {note} On your own wallet the page tests the stop on Solana first, then Solflare asks you to approve it.

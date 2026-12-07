@@ -70,6 +70,18 @@ The other side of the bill: 57 of the 106 positions that were not liquidated wou
 
 The counts are in [public/followup.json](public/followup.json), [public/followup-stop.json](public/followup-stop.json) and [public/counterfactual.json](public/counterfactual.json). `npm run followup`, `GROUP=stop npm run followup` and `npm run counterfactual` repeat the checks (they need the scan's local data).
 
+## For Phoenix
+
+Covered adds no contract and no new order type. Every stop it places is Phoenix's own stop-loss, built by Phoenix's API and signed by the trader, so it shows up in Phoenix like any other stop.
+
+What Phoenix gets from that, as we see it:
+
+- Traders who keep part of their margin instead of losing all of it. The replay above puts that at about $33,000 over three days on the 215 positions where the stop fired first. A trader with money left is more likely to trade again than one who was wiped out.
+- Fewer positions that reach liquidation, which is where Phoenix has to close them itself, often in a fast market.
+- More use of a feature Phoenix already built: on Dec 4 only 144 of 1,529 traders had a stop on any position.
+
+Covered charges nothing today. If it becomes a product, the plain way to earn is a small fee on the stops placed through it, taken only where Phoenix supports a builder or referral fee on orders. We have not set one up.
+
 ## How a check works
 
 1. You paste a wallet or connect Solflare.

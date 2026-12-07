@@ -11,7 +11,7 @@ Phoenix already has a native stop-loss that closes a position before liquidation
 **For judges, in 2 minutes**
 
 - Live on Solana mainnet: https://covered.dmytrotopka.com
-- Pitch video (2:27, narrated by the builder, a real stop placed and approved in Solflare): https://youtu.be/HvRUPDCiODU
+- Pitch video (2:50, narrated by the builder: the Dec 7 numbers, then a real stop placed and approved in Solflare): https://youtu.be/YbMPEY0IYiw
 - Technical video (3:26, narrated by the builder, a walk through the code at commit d931b66): https://youtu.be/661AOTQnk7s
 - The stop from the pitch video on Solscan: [5H4V9y…Nfvt8Mw](https://solscan.io/tx/5H4V9yGopzbXHCFyhiBE7tLQtsormWceReknpyRWPaS9UH11pHtrTgYcranxyjxu4URaujYej7JYxjXL9Nfvt8Mw)
 - Built during the hackathon: first commit Dec 4, 2026, the network scan the same day.
@@ -114,7 +114,7 @@ It also refuses a trigger on the wrong side of the price. Phoenix accepts such a
 - **Checked on live markets.** On Dec 6 the price scale read from Solana matched Phoenix's API on all 115 markets, and on 138 real open positions across 112 markets, with no mismatch. The full flow (Phoenix builds the stop, the page checks it and reads the scale on chain, mainnet simulation passes) ran on a real GOLD long from the scan, without signing.
 - **Proven live.** On Dec 6 we placed a real stop on a 0.5 SOL long through covered.dmytrotopka.com and approved it in Solflare. We did it twice, and Phoenix showed the stop right away each time:
   - SL $54.01, [transaction on Solscan](https://solscan.io/tx/5AQo5WhGoYEQcMVoyQXrJxSodK6V6dtbFGKQSSLiBf7kEKPJAx8Apvq1X6QbSkCKKVT1ySD1g92p9uT6uqRUfCSm);
-  - SL $53.89, the run recorded in the [pitch video](https://youtu.be/HvRUPDCiODU), [transaction on Solscan](https://solscan.io/tx/5H4V9yGopzbXHCFyhiBE7tLQtsormWceReknpyRWPaS9UH11pHtrTgYcranxyjxu4URaujYej7JYxjXL9Nfvt8Mw).
+  - SL $53.89, the run recorded in the [pitch video](https://youtu.be/YbMPEY0IYiw), [transaction on Solscan](https://solscan.io/tx/5H4V9yGopzbXHCFyhiBE7tLQtsormWceReknpyRWPaS9UH11pHtrTgYcranxyjxu4URaujYej7JYxjXL9Nfvt8Mw).
 
   Both times we then closed the position in Phoenix, and the stop went away with it.
 - **Not proven.** Mobile: the Solflare app's in-app browser was not tested.

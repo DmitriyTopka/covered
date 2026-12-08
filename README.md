@@ -10,12 +10,17 @@ Phoenix already has a native stop-loss that closes a position before liquidation
 
 **For judges, in 2 minutes**
 
-- Live on Solana mainnet: https://covered.dmytrotopka.com
-- Pitch video (2:50, narrated by the builder: the Dec 7 numbers, then a real stop placed and approved in Solflare): https://youtu.be/YbMPEY0IYiw
-- Technical video (3:26, narrated by the builder, a walk through the code at commit d931b66): https://youtu.be/661AOTQnk7s
-- The stop from the pitch video on Solscan: [5H4V9y…Nfvt8Mw](https://solscan.io/tx/5H4V9yGopzbXHCFyhiBE7tLQtsormWceReknpyRWPaS9UH11pHtrTgYcranxyjxu4URaujYej7JYxjXL9Nfvt8Mw)
-- Built during the hackathon: first commit Dec 4, 2026, the network scan the same day.
-- No Phoenix position? Open the live page and press "SOL long" or "BTC short" to check a real position from the scan. Checking is read-only.
+| What we claim | Where to check it |
+|---|---|
+| It runs on Solana mainnet, no backend | https://covered.dmytrotopka.com. No Phoenix position? Press "SOL long" or "BTC short" to check a real position from the scan. Checking is read-only. |
+| A real stop was placed through the page and approved in Solflare | Solscan: [5H4V9y…Nfvt8Mw](https://solscan.io/tx/5H4V9yGopzbXHCFyhiBE7tLQtsormWceReknpyRWPaS9UH11pHtrTgYcranxyjxu4URaujYej7JYxjXL9Nfvt8Mw) (the one in the pitch video) and [5AQo5W…fCSm](https://solscan.io/tx/5AQo5WhGoYEQcMVoyQXrJxSodK6V6dtbFGKQSSLiBf7kEKPJAx8Apvq1X6QbSkCKKVT1ySD1g92p9uT6uqRUfCSm) |
+| On Dec 4, 3,010 of 3,292 open Phoenix positions had no stop | [public/network.json](public/network.json), `npm run scan` repeats it |
+| With a stop, positions this close were liquidated 7 times in 34; without, 230 in 341 | [public/followup.json](public/followup.json), [public/followup-stop.json](public/followup-stop.json), [Three days later](#three-days-later) |
+| The suggested stop would have fired first in 215 of 230 liquidations | [public/counterfactual.json](public/counterfactual.json), `npm run counterfactual` |
+| The page refuses a tampered stop before the wallet sees it | `npm test`, 23 tests in [test/checks.test.ts](test/checks.test.ts), run by GitHub before every deploy |
+| Built during the hackathon | first commit Dec 4, 2026 |
+
+Videos, narrated by the builder: [pitch, 2:50](https://youtu.be/YbMPEY0IYiw) (the Dec 7 numbers, then a real stop placed and approved in Solflare) and [technical walkthrough, 3:26](https://youtu.be/661AOTQnk7s) (the code at commit d931b66).
 
 The same build is also at https://dmitriytopka.github.io/covered/, but Solflare's scam filter currently blocks signing on that github.io address (we asked Solflare to review it on Dec 6). Please use the link above.
 
@@ -36,6 +41,8 @@ On Dec 4, 2026 at 09:07 UTC we read every trader account of the Phoenix program 
 Four spline market makers (124 positions) are left out, because they quote through splines and cannot place stops. FX pairs (USDJPY, GBPUSD, EURUSD) trade at very high leverage and are left out of the 10% count.
 
 ### Three days later
+
+The 346 positions were fixed before we knew what would happen to them: the count is in [public/network.json](public/network.json) from commit bb6892f (Dec 4, 09:46 UTC), and the file has not changed since.
 
 On Dec 7, 2026 at 08:31 UTC we checked the same 346 positions again: each wallet's fills and liquidation events after the scan, and its current positions and stops, all from Phoenix's public API.
 
@@ -82,6 +89,33 @@ What Phoenix gets from that, as we see it:
 
 Covered charges nothing today. If it becomes a product, the plain way to earn is a small fee on the stops placed through it, taken only where Phoenix supports a builder or referral fee on orders. We have not set one up.
 
+## Why Solana and Phoenix
+
+- The scan is possible only because every Phoenix trader account is public on chain: one `getProgramAccounts` call reads all of them, so the 3,010 positions without a stop are a count, not a survey.
+- The stop is Phoenix's own conditional order, so it lives in the Phoenix program and fires there, whether or not Covered is still online.
+- The page checks the stop against Phoenix's market account on Solana and runs `simulateTransaction` on mainnet before the wallet is asked anything.
+- The trader signs in Solflare through the Wallet Standard. Nothing else signs.
+
+## Why no program of our own
+
+Covered could have shipped its own on-chain program that watches positions and acts for the trader. We chose not to. A program like that needs trading rights delegated to it and an upgrade key someone holds, and both have to be trusted and audited. With Covered the worst case is an ordinary Phoenix stop the trader saw and approved. There is nothing new to trust.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  W["Wallet address,<br/>or Solflare connect"] --> A["Phoenix public API:<br/>trader state"]
+  A --> V["Page: distance to liquidation,<br/>verdict, suggested stop"]
+  V --> B["Phoenix API builds<br/>its own stop instructions"]
+  B --> K["Page checks program, accounts<br/>and every stop field"]
+  M["Phoenix market account<br/>on Solana: price scale"] --> K
+  K --> S["simulateTransaction<br/>on mainnet"]
+  S --> F["Solflare: the trader<br/>approves or rejects"]
+  F --> P["Phoenix program:<br/>native stop is live"]
+```
+
+Everything left of Solflare runs in the browser. Covered never holds a key and has no server of its own.
+
 ## How a check works
 
 1. You paste a wallet or connect Solflare.
@@ -118,6 +152,7 @@ It also refuses a trigger on the wrong side of the price. Phoenix accepts such a
 
   Both times we then closed the position in Phoenix, and the stop went away with it.
 - **Not proven.** Mobile: the Solflare app's in-app browser was not tested.
+- **No outside users yet.** The traders in the scan are who Covered is for; none of them has used it.
 
 ## Known limitations
 
